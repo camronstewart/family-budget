@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#fafaf9" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Budget" />
+  <title>Family Budget</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <main id="auth-view" class="auth-shell" hidden>
+    <div class="auth-card">
+      <div class="auth-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="44" height="44" fill="none">
+          <rect width="48" height="48" rx="12" fill="#1c1917"/>
+          <rect x="10" y="14" width="28" height="20" rx="4" stroke="#fafaf9" stroke-width="2.5"/>
+          <path d="M10 20h28" stroke="#fafaf9" stroke-width="2.5"/>
+          <rect x="27" y="23.5" width="8" height="5" rx="1.5" fill="#22c55e"/>
+        </svg>
+      </div>
+      <h1 class="auth-title">Family Budget</h1>
+      <p class="auth-copy">Sign in with your Google account to view and update your private monthly budget.</p>
+      <div id="config-warning" class="inline-alert" hidden>
+        Backend URL is not configured yet. Add your Apps Script <code>/exec</code> URL in <code>config.js</code>.
+      </div>
+      <div id="gsi-button-wrap" class="gsi-wrap"></div>
+      <p id="auth-error" class="inline-error" role="alert" hidden></p>
+    </div>
+  </main>
+
+  <div id="app-view" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="month-nav" role="group" aria-label="Select month">
+        <button id="btn-prev-month" class="icon-btn" type="button" aria-label="Previous month">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <h1 id="month-label" class="month-title">Dec 2026</h1>
+        <button id="btn-next-month" class="icon-btn" type="button" aria-label="Next month">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-refresh" class="icon-btn" type="button" aria-label="Refresh budget">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+        <button id="btn-signout" class="icon-btn" type="button" aria-label="Sign out">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="hero-card" aria-labelledby="hero-caption">
+        <div class="hero-head">
+          <span id="hero-caption" class="hero-label">Left to spend</span>
+          <span id="hero-status" class="status-pill status-ok">On track</span>
+        </div>
+        <div id="hero-amount" class="hero-amount tabular">$0</div>
+        <div class="hero-meta">
+          <span id="hero-spent-line" class="tabular">$0 spent of $0</span>
+          <span id="hero-pct" class="tabular">0%</span>
+        </div>
+        <div class="progress-track progress-track-lg" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hero-progress-wrap">
+          <div id="hero-progress-fill" class="progress-fill"></div>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="buckets-heading">
+        <div class="section-head">
+          <h2 id="buckets-heading" class="section-title">Categories</h2>
+          <span class="section-hint">Tap target to edit</span>
+        </div>
+        <div id="buckets-list" class="surface-list" role="list"></div>
+      </section>
+
+      <section class="section" aria-labelledby="tx-heading">
+        <div class="section-head">
+          <h2 id="tx-heading" class="section-title">Recent transactions</h2>
+          <button id="btn-clear-filter" class="filter-chip" type="button" hidden>
+            <span id="filter-chip-label">Groceries</span>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="tx-list" class="surface-list" role="list"></div>
+        <div id="tx-empty" class="empty-state" hidden>
+          <p class="empty-title">No expenses logged yet</p>
+          <p class="empty-copy">Import a Fold Checking CSV or tap + Log to add an expense.</p>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-bar" aria-label="Primary actions">
+      <input id="csv-file-input" type="file" accept=".csv,text/csv" multiple hidden />
+      <button id="btn-sync-csv" class="action-btn action-secondary" type="button">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span id="sync-csv-label">Sync Fold CSV</span>
+      </button>
+      <button id="btn-open-log" class="action-btn action-primary" type="button">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Log</span>
+      </button>
+    </nav>
+  </div>
+
+  <dialog id="sheet-log" class="sheet" aria-labelledby="sheet-log-title">
+    <form id="form-log" class="sheet-body" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="sheet-log-title" class="sheet-title">Log expense</h2>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-log" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="field">
+        <label for="log-amount" class="field-label">Amount</label>
+        <div class="amount-input-wrap">
+          <span class="amount-prefix" aria-hidden="true">$</span>
+          <input id="log-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" required class="amount-input tabular" />
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Category</span>
+        <div id="log-category-pills" class="pill-grid" role="radiogroup" aria-label="Expense category"></div>
+      </div>
+
+      <div class="field-row">
+        <div class="field field-grow">
+          <label for="log-note" class="field-label">Note (optional)</label>
+          <input id="log-note" name="description" type="text" maxlength="100" placeholder="Merchant or note" class="text-input" />
+        </div>
+        <div class="field field-date">
+          <label for="log-date" class="field-label">Date</label>
+          <input id="log-date" name="date" type="date" class="text-input tabular" />
+        </div>
+      </div>
+
+      <p id="log-error" class="inline-error" role="alert" hidden></p>
+
+      <div class="sheet-footer">
+        <button id="btn-save-log" type="submit" class="action-btn action-primary full-width">Save expense</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sheet-tx" class="sheet" aria-labelledby="sheet-tx-title">
+    <div class="sheet-body">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div class="tx-sheet-heading">
+          <h2 id="sheet-tx-title" class="sheet-title">Edit transaction</h2>
+          <p id="sheet-tx-sub" class="sheet-subtitle tabular"></p>
+        </div>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-tx" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Tap a category to move</span>
+        <div id="tx-category-pills" class="pill-grid"></div>
+      </div>
+
+      <div class="sheet-footer sheet-footer-stack">
+        <button id="btn-delete-tx" type="button" class="action-btn action-danger full-width">Delete transaction</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="sheet-target" class="sheet" aria-labelledby="sheet-target-title">
+    <form id="form-target" class="sheet-body" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="sheet-target-title" class="sheet-title">Edit monthly target</h2>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-target" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="field">
+        <label for="target-amount" class="field-label" id="target-amount-label">Monthly target</label>
+        <div class="amount-input-wrap">
+          <span class="amount-prefix" aria-hidden="true">$</span>
+          <input id="target-amount" name="target_amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0" required class="amount-input tabular" />
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Apply to</span>
+        <div class="segmented" role="radiogroup" aria-label="Target scope">
+          <button type="button" class="seg-btn" data-scope="month" aria-checked="false" role="radio">This month only</button>
+          <button type="button" class="seg-btn is-active" data-scope="default" aria-checked="true" role="radio">All future months</button>
+        </div>
+      </div>
+
+      <p id="target-error" class="inline-error" role="alert" hidden></p>
+
+      <div class="sheet-footer">
+        <button id="btn-save-target" type="submit" class="action-btn action-primary full-width">Save target</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
