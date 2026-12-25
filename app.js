@@ -13,7 +13,13 @@
     editingTx: null,
     deleteConfirmArmed: false,
     editingTargetBucket: null,
-    targetScope: 'default'
+    targetScope: 'default',
+    txSelectedCategory: '',
+    editingFund: null,
+    fundIcon: 'piggy',
+    fundDeleteArmed: false,
+    adjustingFund: null,
+    fundAdjustMode: 'deposit'
   };
 
   const CATEGORY_ICONS = {
@@ -184,7 +190,9 @@
     if (!state.data) return;
     $('month-label').textContent = formatMonthLabel(state.data.month || state.month);
     renderHero(state.data.summary);
+    renderPace();
     renderBuckets(state.data.buckets || []);
+    renderSinkingFunds(state.data.sinking_funds || []);
     renderTransactions(state.data.transactions || []);
   }
 
@@ -450,6 +458,7 @@
   function openTxSheet(tx) {
     state.editingTx = tx;
     state.deleteConfirmArmed = false;
+    state.txSelectedCategory = tx.category;
     $('sheet-tx-title').textContent = tx.description || tx.category;
     $('sheet-tx-sub').textContent = formatShortDate(tx.date) + ' · ' + formatMoney(tx.amount, true);
 
@@ -458,23 +467,41 @@
     delBtn.classList.remove('is-confirm');
     delBtn.disabled = false;
 
+    $('tx-merchant-pattern').value = suggestMerchantKeyword(tx.description || '');
+    setRemember(false);
+
     const buckets = (state.data && state.data.buckets) || [];
-    renderCategoryPills($('tx-category-pills'), buckets, tx.category, async (newCat) => {
+    const pick = async (newCat) => {
+      state.txSelectedCategory = newCat;
+      if ($('tx-remember').checked) {
+        renderCategoryPills($('tx-category-pills'), buckets, newCat, pick);
+        updateRememberPreview();
+        return;
+      }
       if (newCat === tx.category) {
         $('sheet-tx').close();
         return;
       }
-      try {
-        await api('tx.update', { tx_id: tx.tx_id, category: newCat });
-        $('sheet-tx').close();
-        showToast('Moved to ' + newCat);
-        await loadBudget();
-      } catch (err) {
-        showToast(err.message || 'Could not update category');
-      }
-    });
+      await applyTxCategory(tx, newCat, false);
+    };
+    renderCategoryPills($('tx-category-pills'), buckets, tx.category, pick);
 
     $('sheet-tx').showModal();
+  }
+
+  async function saveTxSheet() {
+    const tx = state.editingTx;
+    if (!tx) return;
+    const remember = $('tx-remember').checked;
+    const newCat = state.txSelectedCategory || tx.category;
+    if (!remember && newCat === tx.category) {
+      $('sheet-tx').close();
+      return;
+    }
+    const btn = $('btn-save-tx');
+    btn.disabled = true;
+    await applyTxCategory(tx, newCat, remember);
+    btn.disabled = false;
   }
 
   async function handleDeleteTx() {
@@ -575,7 +602,9 @@
       const imp = Number(res.imported || 0);
       const dupes = Number(res.duplicates_skipped || 0);
       const excl = Number(res.excluded || 0);
-      showToast('Imported ' + imp + ' · Skipped ' + dupes + ' dupes · Excluded ' + excl + ' transfers');
+      const fmt = res.detected_format ? res.detected_format + ' · ' : '';
+      const ignored = Number(res.ignored_payments_credits || 0);
+      showToast(fmt + 'Imported ' + imp + ' · Skipped ' + dupes + ' dupes · Excluded ' + (excl + ignored) + ' transfers/payments');
       if (Array.isArray(res.months_affected) && res.months_affected.length) {
         const latest = res.months_affected[res.months_affected.length - 1];
         if (latest && latest !== state.month && imp > 0) {
@@ -587,7 +616,361 @@
       showToast(err.message || 'CSV import failed');
     } finally {
       btn.disabled = false;
-      label.textContent = 'Sync Fold CSV';
+      label.textContent = 'Sync CSV';
+    }
+  }
+
+
+  // ── v2: Month pace ─────────────────────────────────────────────────────────
+  function renderPace() {
+    const marker = $('hero-pace-marker');
+    const labelEl = $('hero-pace-label');
+    const summary = (state.data && state.data.summary) || {};
+    const paceApi = window.BudgetPace;
+    if (!paceApi) { marker.hidden = true; labelEl.hidden = true; return; }
+    const pace = paceApi.computePace({
+      month: (state.data && state.data.month) || state.month,
+      today: todayLocal(),
+      totalTarget: Number(summary.total_target || 0),
+      totalSpent: Number(summary.total_spent || 0)
+    });
+    if (pace.kind === 'current' && pace.markerPct !== null) {
+      marker.hidden = false;
+      marker.style.left = Math.min(100, Math.max(0, pace.markerPct)) + '%';
+    } else {
+      marker.hidden = true;
+    }
+    labelEl.hidden = false;
+    labelEl.textContent = pace.label;
+    labelEl.className = 'pace-label tabular is-' + pace.status;
+  }
+
+  // ── v2: Remember this merchant ─────────────────────────────────────────────
+  function suggestMerchantKeyword(desc) {
+    let s = String(desc || '').replace(/\s+/g, ' ').trim();
+    s = s.replace(/^(SQ \*|TST\*|SP |PAYPAL \*|POS |PURCHASE )/i, '');
+    s = s.replace(/\s*#\s*\d+.*$/, '');
+    s = s.replace(/\s+\d{3,}.*$/, '');
+    s = s.replace(/[\s\-*\/]+$/, '');
+    s = s.trim();
+    if (s.length < 3) s = String(desc || '').trim();
+    return s.slice(0, 60);
+  }
+
+  function updateRememberPreview() {
+    const kw = $('tx-merchant-pattern').value.trim() || suggestMerchantKeyword(state.editingTx && state.editingTx.description);
+    $('tx-remember-preview').textContent = 'Future imports matching "' + kw + '" → ' + (state.txSelectedCategory || '');
+  }
+
+  function setRemember(on) {
+    $('tx-remember').checked = on;
+    $('tx-remember-detail').hidden = !on;
+    $('btn-save-tx').hidden = !on;
+    if (on) updateRememberPreview();
+  }
+
+  async function applyTxCategory(tx, newCat, remember) {
+    const payload = { tx_id: tx.tx_id, category: newCat };
+    if (remember) {
+      payload.remember_merchant = true;
+      payload.merchant_pattern = $('tx-merchant-pattern').value.trim() || suggestMerchantKeyword(tx.description);
+    }
+    try {
+      const res = await api('tx.update', payload);
+      $('sheet-tx').close();
+      if (remember && res && res.rule_saved) {
+        showToast((newCat !== tx.category ? 'Moved to ' + newCat + ' · ' : '') + 'Remembered "' + payload.merchant_pattern + '"');
+      } else {
+        showToast('Moved to ' + newCat);
+      }
+      await loadBudget();
+    } catch (err) {
+      showToast(err.message || 'Could not update category');
+    }
+  }
+
+  // ── v2: Sinking Funds ──────────────────────────────────────────────────────
+  const FUND_ICONS = {
+    gift: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>',
+    car: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><path d="M7 17h10"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>',
+    wrench: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+    plane: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
+    home: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>',
+    piggy: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z"/><path d="M2 9v1c0 1.1.9 2 2 2h1"/><path d="M16 11h.01"/></svg>'
+  };
+  const FUND_ICON_KEYS = ['gift', 'car', 'wrench', 'plane', 'heart', 'home', 'piggy'];
+
+  function fundIcon(key) {
+    return FUND_ICONS[key] || FUND_ICONS.piggy;
+  }
+
+  function renderSinkingFunds(funds) {
+    const list = $('funds-list');
+    const empty = $('funds-empty');
+    list.innerHTML = '';
+    const totalSaved = funds.reduce((s, f) => s + Number(f.saved_amount || 0), 0);
+    const totalGoal = funds.reduce((s, f) => s + Number(f.goal_amount || 0), 0);
+    $('funds-summary').textContent = funds.length ? formatMoney(totalSaved) + ' of ' + formatMoney(totalGoal) + ' saved' : '';
+
+    if (!funds.length) {
+      list.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    list.hidden = false;
+    empty.hidden = true;
+
+    for (const f of funds) {
+      const saved = Number(f.saved_amount || 0);
+      const goal = Number(f.goal_amount || 0);
+      const pct = goal > 0 ? Math.min(100, (saved / goal) * 100) : 0;
+
+      const row = document.createElement('div');
+      row.className = 'fund-row';
+      row.setAttribute('role', 'listitem');
+      row.dataset.fundId = f.id;
+
+      const main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'fund-main-btn';
+      main.setAttribute('aria-label', 'Edit ' + f.name + ' sinking fund');
+      main.addEventListener('click', () => openFundSheet(f));
+
+      const icon = document.createElement('span');
+      icon.className = 'fund-icon';
+      icon.innerHTML = fundIcon(f.icon);
+
+      const body = document.createElement('span');
+      body.className = 'fund-body';
+      const top = document.createElement('span');
+      top.className = 'fund-top';
+      const name = document.createElement('span');
+      name.className = 'fund-name';
+      name.textContent = f.name;
+      const amt = document.createElement('span');
+      amt.className = 'fund-amt tabular';
+      amt.textContent = formatMoney(saved) + ' / ' + formatMoney(goal);
+      top.append(name);
+
+      const track = document.createElement('span');
+      track.className = 'progress-track fund-track';
+      track.setAttribute('role', 'progressbar');
+      track.setAttribute('aria-valuemin', '0');
+      track.setAttribute('aria-valuemax', '100');
+      track.setAttribute('aria-valuenow', String(Math.round(pct)));
+      track.setAttribute('aria-label', f.name + ' progress');
+      const fill = document.createElement('span');
+      fill.className = 'progress-fill fund-fill' + (goal > 0 && saved >= goal ? ' is-complete' : '');
+      fill.style.width = pct + '%';
+      track.appendChild(fill);
+
+      const mid = document.createElement('span');
+      mid.className = 'fund-mid';
+      mid.append(track, amt);
+
+      const sub = document.createElement('span');
+      sub.className = 'fund-sub tabular';
+      const bits = [];
+      if (Number(f.monthly_target) > 0) bits.push(formatMoney(f.monthly_target) + '/mo');
+      bits.push(Math.round(pct) + '%');
+      if (f.target_date) bits.push('by ' + formatFundDate(f.target_date));
+      sub.textContent = bits.join(' · ');
+
+      body.append(top, mid, sub);
+      main.append(icon, body);
+
+      const actions = document.createElement('span');
+      actions.className = 'fund-actions';
+      const minus = document.createElement('button');
+      minus.type = 'button';
+      minus.className = 'fund-step-btn fund-spend-btn';
+      minus.textContent = '−';
+      minus.setAttribute('aria-label', 'Spend from ' + f.name);
+      minus.addEventListener('click', () => openFundAdjustSheet(f, 'spend'));
+      const plus = document.createElement('button');
+      plus.type = 'button';
+      plus.className = 'fund-step-btn fund-deposit-btn';
+      plus.textContent = '+';
+      plus.setAttribute('aria-label', 'Deposit to ' + f.name);
+      plus.addEventListener('click', () => openFundAdjustSheet(f, 'deposit'));
+      actions.append(minus, plus);
+
+      row.append(main, actions);
+      list.appendChild(row);
+    }
+  }
+
+  function formatFundDate(s) {
+    const parts = String(s).split('-').map(Number);
+    if (parts.length < 2 || !parts[0]) return s;
+    const d = new Date(parts[0], parts[1] - 1, parts[2] || 1);
+    return new Intl.DateTimeFormat('en-US', parts.length >= 3 ? { month: 'short', year: 'numeric' } : { month: 'short', year: 'numeric' }).format(d);
+  }
+
+  function parseMoneyInput(v) {
+    const raw = String(v || '').replace(/[$,\s]/g, '');
+    if (!raw) return 0;
+    return Number(raw);
+  }
+
+  function openFundAdjustSheet(fund, mode) {
+    state.adjustingFund = fund;
+    state.fundAdjustMode = mode;
+    const isDeposit = mode === 'deposit';
+    $('sheet-fund-adjust-title').textContent = (isDeposit ? 'Deposit to ' : 'Spend from ') + fund.name;
+    $('sheet-fund-adjust-sub').textContent = formatMoney(fund.saved_amount, true) + ' saved of ' + formatMoney(fund.goal_amount) + ' goal';
+    const input = $('fund-adjust-amount');
+    input.value = isDeposit && Number(fund.monthly_target) > 0 ? String(fund.monthly_target) : '';
+    $('fund-adjust-error').hidden = true;
+    const saveBtn = $('btn-save-fund-adjust');
+    saveBtn.textContent = isDeposit ? 'Save deposit' : 'Save spend';
+    saveBtn.className = 'action-btn full-width ' + (isDeposit ? 'action-primary' : 'action-secondary');
+
+    const quick = $('fund-adjust-quick');
+    quick.innerHTML = '';
+    const opts = [];
+    if (isDeposit && Number(fund.monthly_target) > 0) opts.push(Number(fund.monthly_target));
+    [25, 50, 100].forEach((n) => { if (!opts.includes(n)) opts.push(n); });
+    if (!isDeposit && Number(fund.saved_amount) > 0) opts.push(Number(fund.saved_amount));
+    opts.slice(0, 4).forEach((n, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'quick-amount-btn tabular';
+      const isAll = !isDeposit && i === Math.min(opts.length, 4) - 1 && n === Number(fund.saved_amount) && ![25, 50, 100].includes(n);
+      b.textContent = isAll ? 'All ' + formatMoney(n) : formatMoney(n);
+      b.addEventListener('click', () => { input.value = String(n); });
+      quick.appendChild(b);
+    });
+
+    $('sheet-fund-adjust').showModal();
+    setTimeout(() => { input.focus(); input.select(); }, 60);
+  }
+
+  async function submitFundAdjust(e) {
+    e.preventDefault();
+    const fund = state.adjustingFund;
+    if (!fund) return;
+    const amount = parseMoneyInput($('fund-adjust-amount').value);
+    const errEl = $('fund-adjust-error');
+    if (!isFinite(amount) || amount <= 0) {
+      errEl.textContent = 'Enter an amount greater than $0.';
+      errEl.hidden = false;
+      return;
+    }
+    const isDeposit = state.fundAdjustMode === 'deposit';
+    const btn = $('btn-save-fund-adjust');
+    btn.disabled = true;
+    try {
+      const res = await api('fund.adjust', { id: fund.id, delta: isDeposit ? amount : -amount });
+      $('sheet-fund-adjust').close();
+      const newSaved = res && res.fund ? res.fund.saved_amount : null;
+      showToast((isDeposit ? 'Deposited ' : 'Spent ') + formatMoney(amount, true) + (isDeposit ? ' to ' : ' from ') + fund.name + (newSaved !== null ? ' · ' + formatMoney(newSaved) + ' saved' : ''));
+      await loadBudget();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not update fund.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderFundIconPicker(selected) {
+    const wrap = $('fund-icon-pills');
+    wrap.innerHTML = '';
+    for (const key of FUND_ICON_KEYS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'icon-pick-btn' + (key === selected ? ' is-selected' : '');
+      b.dataset.icon = key;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', key === selected ? 'true' : 'false');
+      b.setAttribute('aria-label', key + ' icon');
+      b.innerHTML = fundIcon(key);
+      b.addEventListener('click', () => {
+        state.fundIcon = key;
+        renderFundIconPicker(key);
+      });
+      wrap.appendChild(b);
+    }
+  }
+
+  function openFundSheet(fund) {
+    state.editingFund = fund || null;
+    state.fundDeleteArmed = false;
+    $('sheet-fund-title').textContent = fund ? 'Edit sinking fund' : 'Add sinking fund';
+    $('fund-name').value = fund ? fund.name : '';
+    $('fund-goal').value = fund ? String(fund.goal_amount || 0) : '';
+    $('fund-saved').value = fund ? String(fund.saved_amount || 0) : '';
+    $('fund-monthly').value = fund ? String(fund.monthly_target || 0) : '';
+    $('fund-date').value = fund && /^\d{4}-\d{2}-\d{2}$/.test(fund.target_date || '') ? fund.target_date : (fund && /^\d{4}-\d{2}$/.test(fund.target_date || '') ? fund.target_date + '-01' : '');
+    $('fund-error').hidden = true;
+    state.fundIcon = fund && fund.icon ? fund.icon : 'piggy';
+    renderFundIconPicker(state.fundIcon);
+    const del = $('btn-delete-fund');
+    del.hidden = !fund;
+    del.disabled = false;
+    del.textContent = 'Delete fund';
+    del.classList.remove('is-confirm');
+    $('sheet-fund').showModal();
+    if (!fund) setTimeout(() => $('fund-name').focus(), 60);
+  }
+
+  async function submitFundForm(e) {
+    e.preventDefault();
+    const errEl = $('fund-error');
+    const name = $('fund-name').value.trim();
+    const goal = parseMoneyInput($('fund-goal').value);
+    const saved = parseMoneyInput($('fund-saved').value);
+    const monthly = parseMoneyInput($('fund-monthly').value);
+    if (!name) { errEl.textContent = 'Enter a fund name.'; errEl.hidden = false; return; }
+    if (![goal, saved, monthly].every((n) => isFinite(n) && n >= 0)) {
+      errEl.textContent = 'Amounts must be $0 or more.';
+      errEl.hidden = false;
+      return;
+    }
+    const payload = {
+      name: name,
+      goal_amount: goal,
+      saved_amount: saved,
+      monthly_target: monthly,
+      target_date: $('fund-date').value || '',
+      icon: state.fundIcon || 'piggy'
+    };
+    if (state.editingFund) payload.id = state.editingFund.id;
+    const btn = $('btn-save-fund');
+    btn.disabled = true;
+    try {
+      await api('fund.save', payload);
+      $('sheet-fund').close();
+      showToast((state.editingFund ? 'Saved ' : 'Added ') + name);
+      await loadBudget();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not save fund.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function handleDeleteFund() {
+    if (!state.editingFund) return;
+    const del = $('btn-delete-fund');
+    if (!state.fundDeleteArmed) {
+      state.fundDeleteArmed = true;
+      del.textContent = 'Tap again to confirm delete';
+      del.classList.add('is-confirm');
+      return;
+    }
+    del.disabled = true;
+    try {
+      await api('fund.delete', { id: state.editingFund.id });
+      $('sheet-fund').close();
+      showToast('Deleted ' + state.editingFund.name);
+      await loadBudget();
+    } catch (err) {
+      showToast(err.message || 'Could not delete fund');
+      del.disabled = false;
     }
   }
 
@@ -621,6 +1004,13 @@
     $('btn-open-log').addEventListener('click', openLogSheet);
     $('form-log').addEventListener('submit', submitLogForm);
     $('btn-delete-tx').addEventListener('click', handleDeleteTx);
+    $('btn-save-tx').addEventListener('click', saveTxSheet);
+    $('tx-remember').addEventListener('change', (e) => setRemember(e.target.checked));
+    $('tx-merchant-pattern').addEventListener('input', updateRememberPreview);
+    $('btn-add-fund').addEventListener('click', () => openFundSheet(null));
+    $('form-fund').addEventListener('submit', submitFundForm);
+    $('btn-delete-fund').addEventListener('click', handleDeleteFund);
+    $('form-fund-adjust').addEventListener('submit', submitFundAdjust);
     $('form-target').addEventListener('submit', submitTargetForm);
 
     document.querySelectorAll('#sheet-target .seg-btn').forEach((btn) => {

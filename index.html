@@ -69,7 +69,9 @@
         </div>
         <div class="progress-track progress-track-lg" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hero-progress-wrap">
           <div id="hero-progress-fill" class="progress-fill"></div>
+          <div id="hero-pace-marker" class="pace-marker" aria-hidden="true" hidden></div>
         </div>
+        <p id="hero-pace-label" class="pace-label tabular" hidden></p>
       </section>
 
       <section class="section" aria-labelledby="buckets-heading">
@@ -78,6 +80,20 @@
           <span class="section-hint">Tap target to edit</span>
         </div>
         <div id="buckets-list" class="surface-list" role="list"></div>
+      </section>
+
+      <section class="section" aria-labelledby="funds-heading">
+        <div class="section-head">
+          <h2 id="funds-heading" class="section-title">Sinking Funds</h2>
+          <div class="section-head-right">
+            <span id="funds-summary" class="section-hint tabular"></span>
+            <button id="btn-add-fund" class="text-btn" type="button" aria-label="Add sinking fund">+ Add</button>
+          </div>
+        </div>
+        <div id="funds-list" class="surface-list" role="list"></div>
+        <div id="funds-empty" class="empty-state empty-compact" hidden>
+          <p class="empty-copy">No sinking funds yet. Tap + Add to start one.</p>
+        </div>
       </section>
 
       <section class="section" aria-labelledby="tx-heading">
@@ -91,16 +107,16 @@
         <div id="tx-list" class="surface-list" role="list"></div>
         <div id="tx-empty" class="empty-state" hidden>
           <p class="empty-title">No expenses logged yet</p>
-          <p class="empty-copy">Import a Fold Checking CSV or tap + Log to add an expense.</p>
+          <p class="empty-copy">Import a Fold Checking, Capital One, or Fold Card CSV, or tap + Log to add an expense.</p>
         </div>
       </section>
     </main>
 
     <nav class="bottom-bar" aria-label="Primary actions">
-      <input id="csv-file-input" type="file" accept=".csv,text/csv" multiple hidden />
+      <input id="csv-file-input" type="file" accept=".csv,text/csv,application/vnd.ms-excel" multiple hidden aria-label="Choose Fold Checking, Capital One, or Fold Card CSV" />
       <button id="btn-sync-csv" class="action-btn action-secondary" type="button">
         <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-        <span id="sync-csv-label">Sync Fold CSV</span>
+        <span id="sync-csv-label">Sync CSV</span>
       </button>
       <button id="btn-open-log" class="action-btn action-primary" type="button">
         <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -169,7 +185,21 @@
         <div id="tx-category-pills" class="pill-grid"></div>
       </div>
 
+      <div class="remember-box">
+        <label class="remember-toggle" for="tx-remember">
+          <input id="tx-remember" type="checkbox" />
+          <span class="remember-switch" aria-hidden="true"></span>
+          <span class="remember-text">Remember this merchant</span>
+        </label>
+        <div id="tx-remember-detail" class="remember-detail" hidden>
+          <label for="tx-merchant-pattern" class="field-label">Merchant keyword to match on future imports</label>
+          <input id="tx-merchant-pattern" type="text" maxlength="60" class="text-input" autocomplete="off" autocapitalize="characters" />
+          <p id="tx-remember-preview" class="remember-preview"></p>
+        </div>
+      </div>
+
       <div class="sheet-footer sheet-footer-stack">
+        <button id="btn-save-tx" type="button" class="action-btn action-primary full-width" hidden>Save</button>
         <button id="btn-delete-tx" type="button" class="action-btn action-danger full-width">Delete transaction</button>
       </div>
     </div>
@@ -209,9 +239,82 @@
     </form>
   </dialog>
 
+  <dialog id="sheet-fund-adjust" class="sheet" aria-labelledby="sheet-fund-adjust-title">
+    <form id="form-fund-adjust" class="sheet-body" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div class="tx-sheet-heading">
+          <h2 id="sheet-fund-adjust-title" class="sheet-title">Deposit</h2>
+          <p id="sheet-fund-adjust-sub" class="sheet-subtitle tabular"></p>
+        </div>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-fund-adjust" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="field">
+        <label for="fund-adjust-amount" class="field-label">Amount</label>
+        <div class="amount-input-wrap">
+          <span class="amount-prefix" aria-hidden="true">$</span>
+          <input id="fund-adjust-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" class="amount-input tabular" />
+        </div>
+        <div id="fund-adjust-quick" class="quick-amounts" aria-label="Quick amounts"></div>
+      </div>
+      <p id="fund-adjust-error" class="inline-error" role="alert" hidden></p>
+      <div class="sheet-footer">
+        <button id="btn-save-fund-adjust" type="submit" class="action-btn action-primary full-width">Save deposit</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sheet-fund" class="sheet" aria-labelledby="sheet-fund-title">
+    <form id="form-fund" class="sheet-body" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="sheet-fund-title" class="sheet-title">Add sinking fund</h2>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-fund" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="field">
+        <label for="fund-name" class="field-label">Name</label>
+        <input id="fund-name" type="text" maxlength="60" class="text-input" placeholder="e.g. Holiday gifts" autocomplete="off" />
+      </div>
+      <div class="field-row">
+        <div class="field field-grow">
+          <label for="fund-goal" class="field-label">Goal</label>
+          <input id="fund-goal" type="text" inputmode="decimal" class="text-input tabular" placeholder="0" autocomplete="off" />
+        </div>
+        <div class="field field-grow">
+          <label for="fund-saved" class="field-label">Saved so far</label>
+          <input id="fund-saved" type="text" inputmode="decimal" class="text-input tabular" placeholder="0" autocomplete="off" />
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field field-grow">
+          <label for="fund-monthly" class="field-label">Monthly target</label>
+          <input id="fund-monthly" type="text" inputmode="decimal" class="text-input tabular" placeholder="0" autocomplete="off" />
+        </div>
+        <div class="field field-grow">
+          <label for="fund-date" class="field-label">Target date</label>
+          <input id="fund-date" type="date" class="text-input tabular" />
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label">Icon</span>
+        <div id="fund-icon-pills" class="icon-picker" role="radiogroup" aria-label="Fund icon"></div>
+      </div>
+      <p id="fund-error" class="inline-error" role="alert" hidden></p>
+      <div class="sheet-footer sheet-footer-stack">
+        <button id="btn-save-fund" type="submit" class="action-btn action-primary full-width">Save fund</button>
+        <button id="btn-delete-fund" type="button" class="action-btn action-danger full-width" hidden>Delete fund</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="config.js"></script>
+  <script src="pace.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
