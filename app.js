@@ -19,8 +19,17 @@
     fundIcon: 'piggy',
     fundDeleteArmed: false,
     adjustingFund: null,
-    fundAdjustMode: 'deposit'
+    fundAdjustMode: 'deposit',
+    logType: 'expense',
+    splitCat1: '',
+    splitCat2: '',
+    sweepSplit: false,
+    sweepFundId: ''
   };
+
+  const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+  const isIncomeTx = (tx) => !!tx && (tx.type === 'income' || String(tx.category || '').toLowerCase() === 'income');
+  const spendingBuckets = (buckets) => (buckets || []).filter((b) => String(b.category || '').toLowerCase() !== 'income' && String(b.category || '').toLowerCase() !== 'excluded');
 
   const CATEGORY_ICONS = {
     'Groceries': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>',
@@ -191,6 +200,8 @@
     $('month-label').textContent = formatMonthLabel(state.data.month || state.month);
     renderHero(state.data.summary);
     renderPace();
+    renderIncomeStrip();
+    renderSweepRow();
     renderBuckets(state.data.buckets || []);
     renderSinkingFunds(state.data.sinking_funds || []);
     renderTransactions(state.data.transactions || []);
@@ -332,9 +343,11 @@
     emptyEl.hidden = true;
 
     for (const tx of filtered) {
+      const income = isIncomeTx(tx);
+      const excluded = tx.excluded === true;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'tx-row';
+      btn.className = 'tx-row' + (excluded ? ' is-excluded' : '') + (income ? ' is-income' : '');
       btn.setAttribute('role', 'listitem');
       btn.addEventListener('click', () => openTxSheet(tx));
 
@@ -351,23 +364,36 @@
       dateSpan.className = 'tabular';
       dateSpan.textContent = formatShortDate(tx.date);
       const pill = document.createElement('span');
-      pill.className = 'tx-cat-pill';
-      pill.textContent = tx.category;
+      pill.className = 'tx-cat-pill' + (income ? ' tx-income-pill' : '');
+      pill.textContent = income ? 'Income' : tx.category;
       meta.append(dateSpan, pill);
+      if (excluded) {
+        const exPill = document.createElement('span');
+        exPill.className = 'tx-cat-pill tx-excluded-pill';
+        exPill.textContent = 'Excluded';
+        meta.appendChild(exPill);
+      }
+      if (tx.is_split) {
+        const spPill = document.createElement('span');
+        spPill.className = 'tx-cat-pill tx-split-pill';
+        spPill.textContent = 'Split';
+        meta.appendChild(spPill);
+      }
 
       info.append(desc, meta);
 
       const amt = document.createElement('span');
-      amt.className = 'tx-amount tabular';
-      amt.textContent = formatMoney(tx.amount, true);
+      amt.className = 'tx-amount tabular' + (income ? ' is-income' : '');
+      amt.textContent = (income ? '+' : '') + formatMoney(tx.amount, true);
 
       btn.append(info, amt);
       listEl.appendChild(btn);
     }
   }
 
-  function openLogSheet() {
-    const buckets = (state.data && state.data.buckets) || [];
+  function openLogSheet(type) {
+    setLogType(type === 'income' ? 'income' : 'expense');
+    const buckets = spendingBuckets((state.data && state.data.buckets) || []);
     const defaultCat = state.filterCategory || (buckets[0] && buckets[0].category) || 'Groceries';
     state.logSelectedCategory = defaultCat;
 
@@ -385,6 +411,20 @@
     const dlg = $('sheet-log');
     dlg.showModal();
     setTimeout(() => $('log-amount').focus(), 60);
+  }
+
+  function setLogType(type) {
+    state.logType = type === 'income' ? 'income' : 'expense';
+    const income = state.logType === 'income';
+    document.querySelectorAll('#sheet-log [data-log-type]').forEach((btn) => {
+      const active = btn.dataset.logType === state.logType;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    $('log-category-field').hidden = income;
+    $('sheet-log-title').textContent = income ? 'Log income' : 'Log expense';
+    $('btn-save-log').textContent = income ? 'Save income' : 'Save expense';
+    $('log-note').placeholder = income ? 'Source or note' : 'Merchant or note';
   }
 
   function renderCategoryPills(container, buckets, selectedCat, onPick) {
@@ -422,7 +462,8 @@
       $('log-amount').focus();
       return;
     }
-    if (!state.logSelectedCategory) {
+    const loggingIncome = state.logType === 'income';
+    if (!loggingIncome && !state.logSelectedCategory) {
       errEl.textContent = 'Choose a category.';
       errEl.hidden = false;
       return;
@@ -436,22 +477,26 @@
     try {
       const date = $('log-date').value || todayLocal();
       const description = $('log-note').value.trim();
-      await api('tx.add', {
+      const payload = {
         amount: amount,
-        category: state.logSelectedCategory,
+        category: loggingIncome ? 'Income' : state.logSelectedCategory,
         description: description,
         date: date
-      });
+      };
+      if (loggingIncome) payload.type = 'income';
+      await api('tx.add', payload);
       $('sheet-log').close();
       state.month = date.slice(0, 7);
-      showToast('Logged ' + formatMoney(amount, true) + ' in ' + state.logSelectedCategory);
+      showToast(loggingIncome
+        ? 'Logged income ' + formatMoney(amount, true)
+        : 'Logged ' + formatMoney(amount, true) + ' in ' + state.logSelectedCategory);
       await loadBudget();
     } catch (err) {
       errEl.textContent = err.message || 'Could not save expense.';
       errEl.hidden = false;
     } finally {
       saveBtn.disabled = false;
-      saveBtn.textContent = 'Save expense';
+      saveBtn.textContent = state.logType === 'income' ? 'Save income' : 'Save expense';
     }
   }
 
@@ -470,7 +515,14 @@
     $('tx-merchant-pattern').value = suggestMerchantKeyword(tx.description || '');
     setRemember(false);
 
-    const buckets = (state.data && state.data.buckets) || [];
+    const income = isIncomeTx(tx);
+    $('tx-remember-box').hidden = income;
+    $('btn-toggle-split').hidden = income;
+    resetSplitPanel();
+    updateExcludeButton(tx);
+    $('tx-category-pills').parentElement.hidden = income;
+
+    const buckets = spendingBuckets((state.data && state.data.buckets) || []);
     const pick = async (newCat) => {
       state.txSelectedCategory = newCat;
       if ($('tx-remember').checked) {
@@ -599,15 +651,20 @@
     try {
       const texts = await Promise.all(fileList.map((f) => f.text()));
       const res = await api('csv.import', { files: texts });
-      const imp = Number(res.imported || 0);
+      const imp = Number(res.imported_expenses !== undefined ? res.imported_expenses : (res.imported || 0));
+      const inc = Number(res.imported_income || 0);
       const dupes = Number(res.duplicates_skipped || 0);
       const excl = Number(res.excluded || 0);
       const fmt = res.detected_format ? res.detected_format + ' · ' : '';
       const ignored = Number(res.ignored_payments_credits || 0);
-      showToast(fmt + 'Imported ' + imp + ' · Skipped ' + dupes + ' dupes · Excluded ' + (excl + ignored) + ' transfers/payments');
+      if (inc > 0) {
+        showToast(fmt + imp + (imp === 1 ? ' expense, ' : ' expenses, ') + inc + ' income imported · Skipped ' + dupes + ' dupes · Excluded ' + (excl + ignored));
+      } else {
+        showToast(fmt + 'Imported ' + imp + ' · Skipped ' + dupes + ' dupes · Excluded ' + (excl + ignored) + ' transfers/payments');
+      }
       if (Array.isArray(res.months_affected) && res.months_affected.length) {
         const latest = res.months_affected[res.months_affected.length - 1];
-        if (latest && latest !== state.month && imp > 0) {
+        if (latest && latest !== state.month && (imp > 0 || inc > 0)) {
           state.month = latest;
         }
       }
@@ -974,6 +1031,310 @@
     }
   }
 
+
+  // ── v3: Income vs Spent · Net Surplus ─────────────────────────────────────
+  function summaryOf() {
+    return (state.data && state.data.summary) || {};
+  }
+
+  function renderIncomeStrip() {
+    const sm = summaryOf();
+    const income = Number(sm.income_total || 0);
+    const spent = Number(sm.spent_total !== undefined ? sm.spent_total : (sm.total_spent || 0));
+    const net = round2(income - spent);
+    $('income-amt').textContent = formatMoney(income);
+    $('income-spent').textContent = formatMoney(spent);
+    const netEl = $('income-net');
+    netEl.textContent = (net > 0 ? '+' : net < 0 ? '-' : '') + formatMoney(Math.abs(net));
+    netEl.className = income <= 0 && spent <= 0 ? '' : (net >= 0 ? 'is-pos' : 'is-neg');
+    $('btn-log-income').hidden = income > 0;
+  }
+
+  // ── v3: Month-end surplus sweep ───────────────────────────────────────────
+  function sweepInfo() {
+    const sm = summaryOf();
+    const ms = (state.data && state.data.month_sweep) || { swept: false, total: 0 };
+    const unspent = Number(sm.unspent_budget !== undefined ? sm.unspent_budget : Math.max(0, Number(sm.left_to_spend || 0)));
+    const available = sm.sweep_available !== undefined
+      ? Math.max(0, Number(sm.sweep_available || 0))
+      : Math.max(0, round2(unspent - Number(ms.total || 0)));
+    return { swept: !!ms.swept, sweptTotal: Number(ms.total || 0), available: round2(available), unspent: unspent };
+  }
+
+  function renderSweepRow() {
+    const info = sweepInfo();
+    const funds = (state.data && state.data.sinking_funds) || [];
+    const row = $('sweep-row');
+    const badge = $('sweep-badge');
+    const btn = $('btn-open-sweep');
+    badge.hidden = !info.swept;
+    if (info.swept) badge.textContent = 'Swept ' + formatMoney(info.sweptTotal);
+    const canSweep = info.available > 0 && funds.length > 0;
+    btn.hidden = !canSweep;
+    if (canSweep) {
+      btn.textContent = info.swept
+        ? 'Sweep ' + formatMoney(info.available) + ' more'
+        : 'Sweep ' + formatMoney(info.available) + ' to Sinking Funds';
+    }
+    row.hidden = badge.hidden && btn.hidden;
+  }
+
+  function renderSweepFundPills() {
+    const funds = (state.data && state.data.sinking_funds) || [];
+    const wrap = $('sweep-fund-pills');
+    wrap.innerHTML = '';
+    for (const f of funds) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cat-pill' + (f.id === state.sweepFundId ? ' is-selected' : '');
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', f.id === state.sweepFundId ? 'true' : 'false');
+      b.dataset.fundId = f.id;
+      const name = document.createElement('span');
+      name.className = 'cat-pill-name';
+      name.textContent = f.name;
+      b.appendChild(name);
+      b.addEventListener('click', () => {
+        state.sweepFundId = f.id;
+        renderSweepFundPills();
+      });
+      wrap.appendChild(b);
+    }
+  }
+
+  function renderSweepFundAmounts() {
+    const funds = (state.data && state.data.sinking_funds) || [];
+    const wrap = $('sweep-fund-amounts');
+    wrap.innerHTML = '';
+    for (const f of funds) {
+      const row = document.createElement('label');
+      row.className = 'sweep-fund-row';
+      const name = document.createElement('span');
+      name.className = 'sweep-fund-name';
+      name.textContent = f.name;
+      const inputWrap = document.createElement('span');
+      inputWrap.className = 'amount-input-wrap sweep-fund-input';
+      const prefix = document.createElement('span');
+      prefix.className = 'amount-prefix';
+      prefix.textContent = '$';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.inputMode = 'decimal';
+      input.autocomplete = 'off';
+      input.placeholder = '0';
+      input.className = 'text-input tabular';
+      input.dataset.fundId = f.id;
+      input.setAttribute('aria-label', 'Amount for ' + f.name);
+      input.addEventListener('input', updateSweepAllocated);
+      inputWrap.append(prefix, input);
+      row.append(name, inputWrap);
+      wrap.appendChild(row);
+    }
+    updateSweepAllocated();
+  }
+
+  function sweepAllocationsFromInputs() {
+    const out = [];
+    document.querySelectorAll('#sweep-fund-amounts input[data-fund-id]').forEach((inp) => {
+      const v = parseMoneyInput(inp.value);
+      if (isFinite(v) && v > 0) out.push({ fund_id: inp.dataset.fundId, amount: round2(v) });
+    });
+    return out;
+  }
+
+  function updateSweepAllocated() {
+    const allocs = sweepAllocationsFromInputs();
+    const sum = round2(allocs.reduce((s, a) => s + a.amount, 0));
+    const target = parseMoneyInput($('sweep-amount').value);
+    $('sweep-allocated').textContent = 'Allocated ' + formatMoney(sum, true) + (isFinite(target) ? ' of ' + formatMoney(target, true) : '');
+  }
+
+  function setSweepSplit(on) {
+    state.sweepSplit = !!on;
+    $('sweep-split').checked = !!on;
+    $('sweep-single-field').hidden = !!on;
+    $('sweep-multi-field').hidden = !on;
+    if (on) updateSweepAllocated();
+  }
+
+  function openSweepSheet() {
+    const info = sweepInfo();
+    const funds = (state.data && state.data.sinking_funds) || [];
+    if (!funds.length) { showToast('Add a sinking fund first'); return; }
+    state.sweepFundId = funds.some((f) => f.id === state.sweepFundId) ? state.sweepFundId : funds[0].id;
+    $('sheet-sweep-sub').textContent = formatMonthLabel(state.month) + ' · ' + formatMoney(info.available, true) + ' unspent' + (info.swept ? ' · already swept ' + formatMoney(info.sweptTotal, true) : '');
+    $('sweep-amount').value = info.available > 0 ? info.available.toFixed(2) : '';
+    $('sweep-error').hidden = true;
+    setSweepSplit(false);
+    renderSweepFundPills();
+    renderSweepFundAmounts();
+    $('sheet-sweep').showModal();
+  }
+
+  async function submitSweepForm(e) {
+    e.preventDefault();
+    const errEl = $('sweep-error');
+    const amount = parseMoneyInput($('sweep-amount').value);
+    let allocations = [];
+    if (!isFinite(amount) || amount <= 0) {
+      errEl.textContent = 'Enter an amount greater than $0.';
+      errEl.hidden = false;
+      return;
+    }
+    if (state.sweepSplit) {
+      allocations = sweepAllocationsFromInputs();
+      const sum = round2(allocations.reduce((s, a) => s + a.amount, 0));
+      if (!allocations.length) {
+        errEl.textContent = 'Enter an amount for at least one fund.';
+        errEl.hidden = false;
+        return;
+      }
+      if (Math.round(sum * 100) !== Math.round(amount * 100)) {
+        errEl.textContent = 'Fund amounts add up to ' + formatMoney(sum, true) + ', but the sweep amount is ' + formatMoney(amount, true) + '.';
+        errEl.hidden = false;
+        return;
+      }
+    } else {
+      if (!state.sweepFundId) {
+        errEl.textContent = 'Pick a sinking fund.';
+        errEl.hidden = false;
+        return;
+      }
+      allocations = [{ fund_id: state.sweepFundId, amount: round2(amount) }];
+    }
+    errEl.hidden = true;
+    const btn = $('btn-sweep-submit');
+    btn.disabled = true;
+    btn.textContent = 'Sweeping…';
+    try {
+      const res = await api('surplus.sweep', { month: state.month, allocations: allocations });
+      $('sheet-sweep').close();
+      const total = res && res.total !== undefined ? res.total : allocations.reduce((s, a) => s + a.amount, 0);
+      showToast('Swept ' + formatMoney(total, true) + ' to ' + (allocations.length === 1 ? 'Sinking Funds' : allocations.length + ' funds'));
+      await loadBudget();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not sweep surplus.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Sweep to Funds';
+    }
+  }
+
+  // ── v3: Exclude / Reimbursed + Split ──────────────────────────────────────
+  function updateExcludeButton(tx) {
+    const btn = $('btn-toggle-exclude');
+    const excluded = !!(tx && tx.excluded === true);
+    btn.textContent = excluded ? 'Restore to budget' : 'Exclude / Reimbursed';
+    btn.setAttribute('aria-pressed', excluded ? 'true' : 'false');
+    btn.classList.toggle('is-active', excluded);
+    btn.disabled = false;
+  }
+
+  async function toggleExcludeTx() {
+    const tx = state.editingTx;
+    if (!tx) return;
+    const next = !(tx.excluded === true);
+    const btn = $('btn-toggle-exclude');
+    btn.disabled = true;
+    try {
+      await api('tx.update', { tx_id: tx.tx_id, excluded: next });
+      $('sheet-tx').close();
+      showToast(next ? 'Excluded from totals' : 'Restored to budget');
+      await loadBudget();
+    } catch (err) {
+      showToast(err.message || 'Could not update transaction');
+      btn.disabled = false;
+    }
+  }
+
+  function resetSplitPanel() {
+    $('tx-split-panel').hidden = true;
+    $('btn-toggle-split').setAttribute('aria-expanded', 'false');
+    $('btn-toggle-split').classList.remove('is-active');
+    $('split-amount').value = '';
+    $('split-error').hidden = true;
+    updateSplitRemainder();
+  }
+
+  function updateSplitRemainder() {
+    const tx = state.editingTx;
+    const total = tx ? Number(tx.amount || 0) : 0;
+    const part1 = parseMoneyInput($('split-amount').value);
+    const el = $('split-remainder');
+    if (!isFinite(part1) || part1 <= 0) {
+      el.textContent = formatMoney(total, true);
+      return;
+    }
+    el.textContent = formatMoney(Math.max(0, round2(total - round2(part1))), true);
+  }
+
+  function renderSplitPills() {
+    const buckets = spendingBuckets((state.data && state.data.buckets) || []);
+    const pick1 = (c) => { state.splitCat1 = c; renderSplitPills(); };
+    const pick2 = (c) => { state.splitCat2 = c; renderSplitPills(); };
+    renderCategoryPills($('split-cat1-pills'), buckets, state.splitCat1, pick1);
+    renderCategoryPills($('split-cat2-pills'), buckets, state.splitCat2, pick2);
+  }
+
+  function toggleSplitPanel() {
+    const tx = state.editingTx;
+    if (!tx) return;
+    const panel = $('tx-split-panel');
+    const open = panel.hidden;
+    if (!open) { resetSplitPanel(); return; }
+    panel.hidden = false;
+    $('btn-toggle-split').setAttribute('aria-expanded', 'true');
+    $('btn-toggle-split').classList.add('is-active');
+    const buckets = spendingBuckets((state.data && state.data.buckets) || []);
+    state.splitCat1 = buckets.some((b) => b.category === tx.category) ? tx.category : (buckets[0] && buckets[0].category) || '';
+    const other = buckets.find((b) => b.category !== state.splitCat1);
+    state.splitCat2 = other ? other.category : state.splitCat1;
+    const half = Math.floor(Number(tx.amount || 0) * 100 / 2) / 100;
+    $('split-amount').value = half > 0 ? half.toFixed(2) : '';
+    $('split-error').hidden = true;
+    renderSplitPills();
+    updateSplitRemainder();
+    setTimeout(() => panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30);
+  }
+
+  async function submitSplitTx() {
+    const tx = state.editingTx;
+    if (!tx) return;
+    const errEl = $('split-error');
+    const total = round2(tx.amount);
+    const part1 = round2(parseMoneyInput($('split-amount').value));
+    if (!isFinite(part1) || part1 <= 0 || part1 >= total) {
+      errEl.textContent = 'Part 1 must be more than $0 and less than ' + formatMoney(total, true) + '.';
+      errEl.hidden = false;
+      return;
+    }
+    if (!state.splitCat1 || !state.splitCat2) {
+      errEl.textContent = 'Pick both categories.';
+      errEl.hidden = false;
+      return;
+    }
+    errEl.hidden = true;
+    const btn = $('btn-split-tx');
+    btn.disabled = true;
+    try {
+      await api('tx.split', {
+        id: tx.tx_id,
+        part1_amount: part1,
+        part1_category: state.splitCat1,
+        part2_category: state.splitCat2
+      });
+      $('sheet-tx').close();
+      showToast('Split into ' + formatMoney(part1, true) + ' ' + state.splitCat1 + ' + ' + formatMoney(round2(total - part1), true) + ' ' + state.splitCat2);
+      await loadBudget();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not split transaction.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   function wireEvents() {
     $('btn-prev-month').addEventListener('click', () => {
       state.month = shiftMonth(state.month, -1);
@@ -1001,7 +1362,27 @@
       renderTransactions(state.data.transactions || []);
     });
 
-    $('btn-open-log').addEventListener('click', openLogSheet);
+    $('btn-open-log').addEventListener('click', () => openLogSheet('expense'));
+    $('btn-log-income').addEventListener('click', () => openLogSheet('income'));
+    document.querySelectorAll('#sheet-log [data-log-type]').forEach((btn) => {
+      btn.addEventListener('click', () => setLogType(btn.dataset.logType));
+    });
+    $('month-label').addEventListener('click', () => {
+      const cur = currentMonthLocal();
+      if (state.month !== cur) {
+        state.month = cur;
+        state.filterCategory = '';
+        loadBudget();
+      }
+    });
+    $('btn-open-sweep').addEventListener('click', openSweepSheet);
+    $('form-sweep').addEventListener('submit', submitSweepForm);
+    $('sweep-split').addEventListener('change', (e) => setSweepSplit(e.target.checked));
+    $('sweep-amount').addEventListener('input', updateSweepAllocated);
+    $('btn-toggle-exclude').addEventListener('click', toggleExcludeTx);
+    $('btn-toggle-split').addEventListener('click', toggleSplitPanel);
+    $('split-amount').addEventListener('input', updateSplitRemainder);
+    $('btn-split-tx').addEventListener('click', submitSplitTx);
     $('form-log').addEventListener('submit', submitLogForm);
     $('btn-delete-tx').addEventListener('click', handleDeleteTx);
     $('btn-save-tx').addEventListener('click', saveTxSheet);

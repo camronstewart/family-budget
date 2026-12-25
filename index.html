@@ -41,7 +41,7 @@
         <button id="btn-prev-month" class="icon-btn" type="button" aria-label="Previous month">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
-        <h1 id="month-label" class="month-title">Dec 2026</h1>
+        <button id="month-label" class="month-title month-title-btn" type="button" aria-label="Selected month. Tap to jump back to the current month.">Dec 2026</button>
         <button id="btn-next-month" class="icon-btn" type="button" aria-label="Next month">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
         </button>
@@ -72,6 +72,20 @@
           <div id="hero-pace-marker" class="pace-marker" aria-hidden="true" hidden></div>
         </div>
         <p id="hero-pace-label" class="pace-label tabular" hidden></p>
+        <div class="income-strip" id="income-strip">
+          <div class="income-line tabular" id="income-line" aria-live="polite">
+            <span>Income <strong id="income-amt">$0</strong></span>
+            <span class="income-sep" aria-hidden="true">·</span>
+            <span>Spent <strong id="income-spent">$0</strong></span>
+            <span class="income-sep" aria-hidden="true">·</span>
+            <span>Net <strong id="income-net">$0</strong></span>
+          </div>
+          <button id="btn-log-income" class="mini-btn" type="button" hidden>+ Log Income</button>
+        </div>
+        <div class="sweep-row" id="sweep-row" hidden>
+          <span id="sweep-badge" class="swept-badge tabular" hidden></span>
+          <button id="btn-open-sweep" class="sweep-btn tabular" type="button" hidden>Sweep to Sinking Funds</button>
+        </div>
       </section>
 
       <section class="section" aria-labelledby="buckets-heading">
@@ -135,6 +149,11 @@
         </button>
       </div>
 
+      <div class="segmented log-type-toggle" role="radiogroup" aria-label="Expense or income">
+        <button type="button" class="seg-btn is-active" id="log-type-expense" data-log-type="expense" role="radio" aria-checked="true">Expense</button>
+        <button type="button" class="seg-btn" id="log-type-income" data-log-type="income" role="radio" aria-checked="false">Income</button>
+      </div>
+
       <div class="field">
         <label for="log-amount" class="field-label">Amount</label>
         <div class="amount-input-wrap">
@@ -143,7 +162,7 @@
         </div>
       </div>
 
-      <div class="field">
+      <div class="field" id="log-category-field">
         <span class="field-label">Category</span>
         <div id="log-category-pills" class="pill-grid" role="radiogroup" aria-label="Expense category"></div>
       </div>
@@ -185,7 +204,7 @@
         <div id="tx-category-pills" class="pill-grid"></div>
       </div>
 
-      <div class="remember-box">
+      <div class="remember-box" id="tx-remember-box">
         <label class="remember-toggle" for="tx-remember">
           <input id="tx-remember" type="checkbox" />
           <span class="remember-switch" aria-hidden="true"></span>
@@ -196,6 +215,37 @@
           <input id="tx-merchant-pattern" type="text" maxlength="60" class="text-input" autocomplete="off" autocapitalize="characters" />
           <p id="tx-remember-preview" class="remember-preview"></p>
         </div>
+      </div>
+
+      <div class="tx-tools">
+        <button id="btn-toggle-exclude" type="button" class="tool-btn" aria-pressed="false">Exclude / Reimbursed</button>
+        <button id="btn-toggle-split" type="button" class="tool-btn" aria-expanded="false" aria-controls="tx-split-panel">Split across 2 categories</button>
+      </div>
+
+      <div id="tx-split-panel" class="split-panel" hidden>
+        <div class="field-row">
+          <div class="field field-grow">
+            <label for="split-amount" class="field-label">Part 1 amount</label>
+            <div class="amount-input-wrap">
+              <span class="amount-prefix" aria-hidden="true">$</span>
+              <input id="split-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" class="text-input tabular" />
+            </div>
+          </div>
+          <div class="field field-grow">
+            <span class="field-label">Part 2 amount</span>
+            <div class="split-remainder tabular" id="split-remainder">$0.00</div>
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label">Part 1 category</span>
+          <div id="split-cat1-pills" class="pill-grid" role="radiogroup" aria-label="Part 1 category"></div>
+        </div>
+        <div class="field">
+          <span class="field-label">Part 2 category</span>
+          <div id="split-cat2-pills" class="pill-grid" role="radiogroup" aria-label="Part 2 category"></div>
+        </div>
+        <p id="split-error" class="inline-error" role="alert" hidden></p>
+        <button id="btn-split-tx" type="button" class="action-btn action-primary full-width">Split Transaction</button>
       </div>
 
       <div class="sheet-footer sheet-footer-stack">
@@ -307,6 +357,52 @@
       <div class="sheet-footer sheet-footer-stack">
         <button id="btn-save-fund" type="submit" class="action-btn action-primary full-width">Save fund</button>
         <button id="btn-delete-fund" type="button" class="action-btn action-danger full-width" hidden>Delete fund</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sheet-sweep" class="sheet" aria-labelledby="sheet-sweep-title">
+    <form id="form-sweep" class="sheet-body" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div class="tx-sheet-heading">
+          <h2 id="sheet-sweep-title" class="sheet-title">Sweep surplus</h2>
+          <p id="sheet-sweep-sub" class="sheet-subtitle tabular"></p>
+        </div>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-sweep" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="field">
+        <label for="sweep-amount" class="field-label">Amount to sweep</label>
+        <div class="amount-input-wrap">
+          <span class="amount-prefix" aria-hidden="true">$</span>
+          <input id="sweep-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" class="amount-input tabular" />
+        </div>
+      </div>
+
+      <label class="remember-toggle sweep-split-toggle" for="sweep-split">
+        <input id="sweep-split" type="checkbox" />
+        <span class="remember-switch" aria-hidden="true"></span>
+        <span class="remember-text">Split across funds</span>
+      </label>
+
+      <div class="field" id="sweep-single-field">
+        <span class="field-label">Deposit into</span>
+        <div id="sweep-fund-pills" class="pill-grid" role="radiogroup" aria-label="Sinking fund"></div>
+      </div>
+
+      <div class="field" id="sweep-multi-field" hidden>
+        <span class="field-label">Amount per fund</span>
+        <div id="sweep-fund-amounts" class="sweep-fund-amounts"></div>
+        <p id="sweep-allocated" class="remember-preview tabular"></p>
+      </div>
+
+      <p id="sweep-error" class="inline-error" role="alert" hidden></p>
+
+      <div class="sheet-footer">
+        <button id="btn-sweep-submit" type="submit" class="action-btn action-primary full-width">Sweep to Funds</button>
       </div>
     </form>
   </dialog>

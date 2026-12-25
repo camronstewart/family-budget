@@ -32,3 +32,21 @@
 - Tap **+** to deposit or **−** to spend from a fund, then confirm the amount (quick-amount chips are available; the monthly target is prefilled for deposits).
 - Tap a fund's name to edit its name, goal, saved amount, monthly target, target date, or icon, or to delete it (tap twice to confirm).
 - Tap **+ Add** to create a new fund.
+
+## 7. Switch Months
+- Tap **<** or **>** beside the month name at the top to view another month's Left to Spend, income, categories, and transactions.
+- Tap the month name to jump back to the current month.
+
+## 8. Income & Net Surplus
+- The line under the pace label shows **Income · Spent · Net** for the month shown (green net = surplus, amber = shortfall).
+- Fold Checking CSV imports now record paychecks/income deposits as **Income** rows (green **+$X** with an **Income** pill). Transfers, savings moves, refunds, and reimbursements stay excluded.
+- To log income by hand: tap **+ Log**, choose **Income**, enter the amount, and tap **Save income**. If a month has no income yet, **+ Log Income** appears on the income line.
+
+## 9. Exclude / Reimbursed & Split
+- Tap a transaction, then **Exclude / Reimbursed** to drop it from totals without deleting it (for reimbursed or work expenses). It stays in the list, dimmed with an **Excluded** pill; tap it again and choose **Restore to budget** to undo.
+- Tap **Split across 2 categories**, enter the Part 1 amount (Part 2 fills in automatically), pick both categories, and tap **Split Transaction**. Re-importing the same CSV will not duplicate a split transaction.
+
+## 10. Month-End Surplus Sweep
+- When the month shown has unspent budget, tap **Sweep $X to Sinking Funds** on the Left to Spend card.
+- Keep the prefilled amount or change it, pick one fund, or turn on **Split across funds** and enter an amount per fund, then tap **Sweep to Funds**.
+- After a sweep, a **Swept $X** badge appears; you can still sweep more.
