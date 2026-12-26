@@ -178,6 +178,7 @@ function handleCsvImport_(ss, req) {
 
   if (toAppend.length > 0) {
     var startRow = txSheet.getLastRow() + 1;
+    keepMonthText_(txSheet, startRow, 3, toAppend.length);
     txSheet.getRange(startRow, 1, toAppend.length, 12).setValues(toAppend);
   }
 

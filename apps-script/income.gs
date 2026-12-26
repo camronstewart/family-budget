@@ -29,7 +29,7 @@ function readMonthPlans_(ss) {
   var out = [];
   for (var i = 0; i < table.rows.length; i++) {
     var row = table.rows[i];
-    var month = String(row.month || '').trim();
+    var month = formatSheetMonth_(row.month);
     if (!/^\d{4}-\d{2}$/.test(month)) continue;
     out.push({
       month: month,
@@ -61,12 +61,12 @@ function writeMonthPlan_(ss, plan) {
     plan.updated_at
   ]];
   if (existing) {
+    keepMonthText_(sheet, existing._row, 1, 1);
     sheet.getRange(existing._row, 1, 1, 5).setValues(values);
-    sheet.getRange(existing._row, 1, 1, 1).setNumberFormat('@');
   } else {
     var row = sheet.getLastRow() + 1;
+    keepMonthText_(sheet, row, 1, 1);
     sheet.getRange(row, 1, 1, 5).setValues(values);
-    sheet.getRange(row, 1, 1, 1).setNumberFormat('@');
   }
 }
 
