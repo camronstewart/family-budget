@@ -1,36 +1,36 @@
 # Family Budget Apps Script backend
 
-Standalone web app for the Family Budget PWA. This folder is source only. It contains no spreadsheet IDs, emails, tokens, or live amounts.
+These are the original Family Budget API files (`api.gs`, `budget.gs`, `csv.gs`, `appsscript.json`) plus `income.gs` for per-month income. The folder contains no spreadsheet IDs, emails, tokens, or live amounts.
 
 ## Script Properties
 
-Set these on the existing project. Do not commit the values.
+Keep the existing values. Do not commit them.
 
-- `SPREADSHEET_ID` — private Family Budget spreadsheet
-- `OAUTH_CLIENT_ID` — Google Sign-In client ID used by the PWA
-- `ALLOWLIST` — comma-separated household emails
-- `SESSION_PEPPER` — existing pepper; changing it signs everyone out
-- `SESSIONS` — existing session store; leave it in place
+- `SPREADSHEET_ID`
+- `OAUTH_CLIENT_ID`
+- `ALLOWLIST`
+- `SESSION_PEPPER` — changing it signs everyone out
+- `SESSIONS` — leave the current session store in place
 
-## Sheet tabs
+## Deploy without duplicate functions
 
-Required existing tabs: `Transactions`, `Targets`, `Settings`, `SinkingFunds`.
+Apps Script shares one global scope. If old files and these files are both in the project, functions such as `doPost`, `handleBudgetGet_`, and `handleCsvImport_` will collide.
 
-`Transactions` columns stay:
+1. Open the existing Family Budget API project.
+2. **Delete every current script file** in that project (`api`, `budget`, `csv`, and any others). Do not add these files next to the old ones.
+3. Create files with the same names as this folder and paste the contents: `api.gs`, `budget.gs`, `csv.gs`, `income.gs`, `appsscript.json`.
+4. Leave Script Properties unchanged.
+5. Keep any existing daily-sync trigger. Confirm it still writes only the `Transactions` tab. Month values stay literal text such as `2026-12`.
+6. Deploy a **new version of the existing web app** so the current `/exec` URL stays the same.
+
+`MonthIncome` is created on the first income or savings save if the tab is missing. Do not rename or reorder `Transactions` columns:
 
 `tx_id, date, month, description, amount, category, source, dedupe_key, excluded, exclude_reason, created_at, updated_at`
-
-Month values stay literal text such as `2026-12`.
-
-New tab, created automatically on first authenticated request if missing:
-
-`MonthIncome`: `month, income_mode, custom_amount, savings_amount, updated_at`
-
-Daily sync must keep writing `Transactions` only. Custom monthly income lives on `MonthIncome` and is not overwritten when received income changes.
 
 ## New actions
 
 - `income.save` `{ month, income_mode: "actual"|"custom", custom_amount? }`
 - `savings.save` `{ month, savings_amount }`
+- `plan.save` `{ month, allocations: [{ category, target_amount }], savings_amount? }` — writes this month only
 
-`budget.get` now also returns budgeted income, received income, left to assign, savings assignment, and mismatch state.
+Available to spend = budgeted income − savings − spent.

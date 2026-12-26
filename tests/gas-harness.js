@@ -1,0 +1,212 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const crypto = require('crypto');
+
+function colLetter() { return 0; }
+
+function createSheet(name, rows) {
+  const data = (rows || []).map((r) => r.slice());
+  return {
+    name,
+    data,
+    frozen: 0,
+    getLastRow() {
+      for (let i = data.length - 1; i >= 0; i--) {
+        if ((data[i] || []).some((c) => c !== '' && c !== null && c !== undefined)) return i + 1;
+      }
+      return 0;
+    },
+    getLastColumn() {
+      let max = 0;
+      data.forEach((r) => { if (r && r.length > max) max = r.length; });
+      return max;
+    },
+    getRange(row, col, numRows, numCols) {
+      numRows = numRows || 1;
+      numCols = numCols || 1;
+      return {
+        getValues() {
+          const out = [];
+          for (let r = 0; r < numRows; r++) {
+            const src = data[row - 1 + r] || [];
+            const line = [];
+            for (let c = 0; c < numCols; c++) line.push(src[col - 1 + c] === undefined ? '' : src[col - 1 + c]);
+            out.push(line);
+          }
+          return out;
+        },
+        setValues(values) {
+          for (let r = 0; r < values.length; r++) {
+            const rr = row - 1 + r;
+            if (!data[rr]) data[rr] = [];
+            for (let c = 0; c < values[r].length; c++) data[rr][col - 1 + c] = values[r][c];
+          }
+        },
+        setNumberFormat() { return this; }
+      };
+    },
+    appendRow(values) {
+      data.push(values.slice());
+    },
+    deleteRow(rowIndex) {
+      data.splice(rowIndex - 1, 1);
+    },
+    setFrozenRows(n) { this.frozen = n; },
+    insertSheet: null
+  };
+}
+
+function createSpreadsheet(seed) {
+  const sheets = {};
+  Object.keys(seed).forEach((name) => {
+    sheets[name] = createSheet(name, seed[name]);
+  });
+  return {
+    sheets,
+    getSheetByName(name) { return sheets[name] || null; },
+    insertSheet(name) {
+      sheets[name] = createSheet(name, []);
+      return sheets[name];
+    }
+  };
+}
+
+function defaultSeed() {
+  return {
+    Transactions: [
+      ['tx_id', 'date', 'month', 'description', 'amount', 'category', 'source', 'dedupe_key', 'excluded', 'exclude_reason', 'created_at', 'updated_at'],
+      ['tx_nov_pay', '2026-11-01', '2026-11', 'Sample November paycheck', 3100, 'Income', 'manual', '', false, '', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'],
+      ['tx_nov_groc', '2026-11-08', '2026-11', 'Sample grocery store', 54, 'Groceries', 'manual', '', false, '', '2026-11-08T00:00:00.000Z', '2026-11-08T00:00:00.000Z'],
+      ['tx_dec_pay', '2026-12-01', '2026-12', 'Sample December paycheck', 4200, 'Income', 'manual', '', false, '', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z'],
+      ['tx_dec_bonus', '2026-12-15', '2026-12', 'Sample excluded bonus', 800, 'Income', 'manual', '', true, 'user_excluded', '2026-12-15T00:00:00.000Z', '2026-12-15T00:00:00.000Z'],
+      ['tx_dec_groc', '2026-12-04', '2026-12', 'Sample grocery store', 86.42, 'Groceries', 'manual', '', false, '', '2026-12-04T00:00:00.000Z', '2026-12-04T00:00:00.000Z'],
+      ['tx_dec_dine', '2026-12-06', '2026-12', 'Sample cafe', 24.1, 'Dining', 'manual', '', false, '', '2026-12-06T00:00:00.000Z', '2026-12-06T00:00:00.000Z'],
+      ['tx_dec_xfer', '2026-12-07', '2026-12', 'Sample internal transfer', 200, 'Excluded', 'fold_csv', '', true, 'internal_transfer', '2026-12-07T00:00:00.000Z', '2026-12-07T00:00:00.000Z']
+    ],
+    Targets: [
+      ['month', 'category', 'target_amount', 'sort_order', 'color', 'icon', 'updated_at'],
+      ['DEFAULT', 'Groceries', 600, 1, '#15803d', '', ''],
+      ['DEFAULT', 'Dining', 200, 2, '#b45309', '', ''],
+      ['DEFAULT', 'Gas & Auto', 180, 3, '#2563eb', '', ''],
+      ['DEFAULT', 'Bills & Home', 1400, 4, '#7c3aed', '', ''],
+      ['DEFAULT', 'Shopping & Family', 250, 5, '#db2777', '', ''],
+      ['DEFAULT', 'Fun & Trips', 150, 6, '#0891b2', '', ''],
+      ['DEFAULT', 'Giving & Misc', 120, 7, '#be123c', '', '']
+    ],
+    Settings: [
+      ['key', 'value', 'updated_at'],
+      ['currency', 'USD', ''],
+      ['schema_version', '1', ''],
+      ['category_rules_json', '[]', ''],
+      ['income_rules_json', JSON.stringify([{ pattern: 'payroll|paycheck|direct dep|salary' }]), ''],
+      ['swept_months_json', '[]', '']
+    ],
+    SinkingFunds: [
+      ['id', 'name', 'goal_amount', 'saved_amount', 'monthly_target', 'target_date', 'icon', 'updated_at'],
+      ['fund_demo', 'Car repair', 1200, 400, 100, '2027-06', 'car', '']
+    ]
+  };
+}
+
+function loadBackend(options) {
+  const opts = options || {};
+  const ss = createSpreadsheet(opts.seed || defaultSeed());
+  const props = Object.assign({
+    SPREADSHEET_ID: 'test-sheet',
+    OAUTH_CLIENT_ID: 'test-client',
+    ALLOWLIST: 'owner@example.com',
+    SESSION_PEPPER: 'test-pepper',
+    SESSIONS: '[]'
+  }, opts.props || {});
+
+  const context = {
+    console,
+    Date,
+    JSON,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    RegExp,
+    isFinite,
+    parseInt,
+    parseFloat,
+    encodeURIComponent,
+    Logger: { log() {} },
+    PropertiesService: {
+      getScriptProperties() {
+        return {
+          getProperty(k) { return props[k] || ''; },
+          setProperty(k, v) { props[k] = String(v); },
+          getProperties() { return Object.assign({}, props); }
+        };
+      }
+    },
+    SpreadsheetApp: {
+      openById() { return ss; }
+    },
+    LockService: {
+      getScriptLock() {
+        return { waitLock() {}, releaseLock() {} };
+      }
+    },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput(text) {
+        return {
+          text,
+          setMimeType() { return this; },
+          getContent() { return this.text; }
+        };
+      }
+    },
+    Utilities: {
+      getUuid() { return crypto.randomUUID(); },
+      computeDigest(_alg, input) {
+        return Array.from(crypto.createHash('sha256').update(String(input), 'utf8').digest());
+      },
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      Charset: { UTF_8: 'UTF_8' },
+      formatDate(date, _tz, fmt) {
+        const d = date instanceof Date ? date : new Date(date);
+        const y = d.getUTCFullYear();
+        const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(d.getUTCDate()).padStart(2, '0');
+        if (fmt === 'yyyy-MM') return y + '-' + m;
+        return y + '-' + m + '-' + day;
+      }
+    },
+    UrlFetchApp: {
+      fetch() { return { getResponseCode() { return 401; }, getContentText() { return '{}'; } }; }
+    }
+  };
+
+  vm.createContext(context);
+  const dir = path.join(__dirname, '..', 'apps-script');
+  ['api.gs', 'budget.gs', 'csv.gs', 'income.gs'].forEach((file) => {
+    vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context, { filename: file });
+  });
+
+  const token = 'test-session';
+  const hash = context.hashToken_(token);
+  props.SESSIONS = JSON.stringify([{
+    device_id: 'dev-test',
+    email: 'owner@example.com',
+    hash,
+    expires_at: Date.now() + 86400000
+  }]);
+
+  function call(action, payload) {
+    const body = Object.assign({ action, session: token }, payload || {});
+    const out = context.doPost({ postData: { contents: JSON.stringify(body) } });
+    return JSON.parse(out.getContent());
+  }
+
+  return { context, ss, props, call, token };
+}
+
+module.exports = { loadBackend, defaultSeed, createSpreadsheet };

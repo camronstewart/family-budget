@@ -7,9 +7,9 @@ Family Budget is a one-screen iPhone PWA. A household member should understand t
 On the first screen, in this order:
 
 1. **Which month** is selected.
-2. **Left to spend** — money still available in spending categories.
-3. **Income** — budgeted amount, amount received, and whether the month is balanced.
-4. **What to do next** — assign leftover income, fix an over-assignment, edit a category, log, or sync.
+2. **Available to spend** — this month's income, minus savings set aside, minus money already spent.
+3. **Income and balance** — budgeted amount, received amount, left to assign, and Balance month.
+4. **What to do next** — balance the month, review excluded rows, edit a category, log, or sync.
 
 If a number needs a sentence to be trusted, put that sentence next to the number.
 
@@ -24,7 +24,8 @@ Use these labels and meanings everywhere:
 | Assigned to spend | Sum of this month's spending-category targets. |
 | Assigned to savings | This month's savings assignment. It is not spendable cash. |
 | Left to assign | Budgeted income minus spending assignments minus savings. |
-| Left to spend | Assigned to spend minus money already spent. Savings is not subtracted again. |
+| Available to spend | Budgeted income minus savings set aside minus money already spent. Category leftovers are not subtracted again. |
+| Left to spend | Do not use this as the main figure. Category rows still show each category's remaining amount. |
 
 Rules:
 
