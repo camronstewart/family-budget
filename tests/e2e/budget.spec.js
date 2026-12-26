@@ -364,6 +364,25 @@ test('review banner ignores normal exclusions and new categories appear', async 
   await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample dental clinic' }).filter({ hasText: 'Dec 8' })).toContainText('Medical');
 });
 
+test('unfinished category move stays visible and can be finished after reload', async ({ page, request }) => {
+  const interrupted = await request.post('/test/interrupt-apply-targets');
+  expect((await interrupted.json()).ok).toBe(true);
+  await openApp(page);
+  await expect(page.locator('#btn-review-moves')).toHaveText('A category move didn\'t finish');
+  await page.reload();
+  await expect(page.locator('#btn-review-moves')).toHaveText('A category move didn\'t finish');
+  await page.click('#btn-review-moves');
+  await expect(page.locator('#moves-pending')).toContainText('unfinished category move');
+  await expect(page.locator('#btn-finish-moves')).toBeVisible();
+  await expect(page.locator('#btn-apply-moves')).toBeHidden();
+  await page.click('#btn-finish-moves');
+  await expect(page.locator('#app-view')).toBeVisible();
+  await expect(page.locator('#btn-review-moves')).not.toHaveText('A category move didn\'t finish');
+  await page.reload();
+  await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample dental clinic' }).filter({ hasText: 'Dec 8' })).toContainText('Medical');
+  await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample city utilities' })).toContainText('Utilities');
+});
+
 test('marking a needs-review credit as a refund reduces spending', async ({ page, request }) => {
   await request.post('/test/seed-release');
   await openApp(page);

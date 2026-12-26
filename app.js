@@ -1356,9 +1356,19 @@
     return map[reason] || (reason ? String(reason).replace(/_/g, ' ') : 'Excluded');
   }
 
+  function pendingMove() {
+    return (state.data && state.data.pending_move) || null;
+  }
+
   function renderMoveReview() {
+    const pending = pendingMove();
     const count = Number((state.data && state.data.move_suggestion_count) || ((state.data && state.data.move_suggestions) || []).length || 0);
     const btn = $('btn-review-moves');
+    if (pending) {
+      btn.hidden = false;
+      btn.textContent = 'A category move didn\'t finish';
+      return;
+    }
     if (!count) {
       btn.hidden = true;
       return;
@@ -2326,15 +2336,67 @@
     return { before: before, after: after, selectedCount: selected.length, selectedAmount: suggestions.filter((s) => state.moveSelected[s.tx_id]).reduce((s, t) => s + Number(t.amount || 0), 0) };
   }
 
+  function renderPendingMoves() {
+    const pending = pendingMove();
+    const notice = $('moves-pending');
+    const list = $('moves-pending-list');
+    const finishBtn = $('btn-finish-moves');
+    const applyBtn = $('btn-apply-moves');
+    list.innerHTML = '';
+    if (!pending) {
+      notice.hidden = true;
+      list.hidden = true;
+      finishBtn.hidden = true;
+      applyBtn.hidden = false;
+      $('moves-target-field').hidden = false;
+      $('moves-help').hidden = false;
+      $('moves-help').textContent = 'Clear matches are selected. Uncheck any you want to leave. Nothing moves until you tap Apply.';
+      return false;
+    }
+    notice.hidden = false;
+    notice.textContent = 'This month has an unfinished category move. Finish it before applying a different selection.';
+    list.hidden = false;
+    (pending.moves || []).forEach((row) => {
+      const item = document.createElement('div');
+      item.className = 'move-row';
+      const body = document.createElement('span');
+      body.className = 'move-body';
+      const title = document.createElement('span');
+      title.className = 'move-title';
+      title.textContent = row.description || row.to_category;
+      const meta = document.createElement('span');
+      meta.className = 'move-meta';
+      meta.textContent = (row.from_category || '') + ' → ' + (row.to_category || '') + (row.done ? ' · moved' : ' · not moved yet');
+      body.append(title, meta);
+      const amt = document.createElement('strong');
+      amt.className = 'tabular';
+      amt.textContent = formatMoney(row.amount, true);
+      item.append(body, amt);
+      list.appendChild(item);
+    });
+    finishBtn.hidden = false;
+    finishBtn.disabled = state.applyingMoves;
+    applyBtn.hidden = true;
+    $('moves-target-field').hidden = true;
+    $('moves-preview').hidden = true;
+    $('moves-help').hidden = false;
+    $('moves-help').textContent = pending.move_targets
+      ? 'Finish this move to complete the remaining transactions and this month\'s targets.'
+      : 'Finish this move to complete the remaining transactions. Targets stay as they are.';
+    return true;
+  }
+
   function renderMovesScreen() {
     $('moves-month-label').textContent = formatMonthLabel(state.month);
     const wrap = $('moves-groups');
     wrap.innerHTML = '';
     const suggestions = moveSuggestions();
     const empty = $('moves-empty');
+    const unfinished = renderPendingMoves();
     if (!suggestions.length) {
-      empty.hidden = false;
-      $('moves-apply-bar').hidden = true;
+      empty.hidden = unfinished;
+      $('moves-apply-bar').hidden = !unfinished;
+      if (unfinished) updateMovesSummary();
       return;
     }
     empty.hidden = true;
@@ -2401,10 +2463,13 @@
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
     });
     const preview = previewMovesLocal();
+    const pending = pendingMove();
     const summary = $('moves-summary');
-    summary.textContent = preview.selectedCount
-      ? preview.selectedCount + (preview.selectedCount === 1 ? ' transaction · ' : ' transactions · ') + formatMoney(preview.selectedAmount, true)
-      : 'No transactions selected';
+    summary.textContent = pending
+      ? 'Finish the unfinished move first'
+      : preview.selectedCount
+        ? preview.selectedCount + (preview.selectedCount === 1 ? ' transaction · ' : ' transactions · ') + formatMoney(preview.selectedAmount, true)
+        : 'No transactions selected';
     const rows = $('moves-preview-rows');
     rows.innerHTML = '';
     const cats = {};
@@ -2419,16 +2484,46 @@
       row.lastChild.textContent = formatMoney(preview.before[cat] || 0) + ' → ' + formatMoney(preview.after[cat] || 0);
       rows.appendChild(row);
     });
-    $('moves-preview').hidden = !state.moveTargets || !rows.children.length;
+    $('moves-preview').hidden = !!pending || !state.moveTargets || !rows.children.length;
     const btn = $('btn-apply-moves');
-    btn.disabled = preview.selectedCount === 0 || state.applyingMoves;
+    btn.disabled = !!pending || preview.selectedCount === 0 || state.applyingMoves;
     btn.textContent = preview.selectedCount
       ? 'Apply ' + preview.selectedCount + (preview.selectedCount === 1 ? ' move' : ' moves')
       : 'Apply moves';
+    const finishBtn = $('btn-finish-moves');
+    if (finishBtn) finishBtn.disabled = !pending || state.applyingMoves;
+  }
+
+  async function finishPendingMoves() {
+    if (state.applyingMoves || !pendingMove()) return;
+    state.applyingMoves = true;
+    updateMovesSummary();
+    $('moves-error').hidden = true;
+    try {
+      const res = await api('moves.apply', {
+        month: state.month,
+        finish_pending: true
+      });
+      if (res && res.budget) applyBudgetData(res.budget);
+      else await loadBudget();
+      showMonthView();
+      showToast('Finished the unfinished move in ' + formatMonthLabel(state.month));
+    } catch (err) {
+      $('moves-error').textContent = err.message || 'Could not finish this move.';
+      $('moves-error').hidden = false;
+    } finally {
+      state.applyingMoves = false;
+      if (state.view === 'moves') updateMovesSummary();
+    }
   }
 
   async function applyMoves() {
     if (state.applyingMoves) return;
+    if (pendingMove()) {
+      $('moves-error').textContent = 'Finish the unfinished category move first.';
+      $('moves-error').hidden = false;
+      return;
+    }
     const ids = selectedMoveIds();
     if (!ids.length) return;
     state.applyingMoves = true;
@@ -2449,9 +2544,10 @@
     } catch (err) {
       $('moves-error').textContent = err.message || 'Could not apply these moves.';
       $('moves-error').hidden = false;
+      try { await loadBudget(); } catch (loadErr) {}
     } finally {
       state.applyingMoves = false;
-      if (state.view === 'moves') updateMovesSummary();
+      if (state.view === 'moves') renderMovesScreen();
     }
   }
 
@@ -2494,6 +2590,7 @@
     $('btn-review-moves').addEventListener('click', showMovesView);
     $('btn-moves-back').addEventListener('click', showMonthView);
     $('btn-apply-moves').addEventListener('click', applyMoves);
+    $('btn-finish-moves').addEventListener('click', finishPendingMoves);
     $('btn-mark-refund').addEventListener('click', markTxRefund);
     document.querySelectorAll('#moves-target-mode [data-move-targets]').forEach((btn) => {
       btn.addEventListener('click', () => {

@@ -89,7 +89,7 @@ Existing excluded refunds already stored with that needs-review reason stay excl
 - `savings.account.save` `{ account_id, minimum_balance }`
 - `savings.allocate` `{ account_id, minimum_balance?, allocations: [{ fund_id, amount }] }` — assigns money already in savings and does not change the month
 - `moves.preview` `{ month, tx_ids?, move_targets? }`
-- `moves.apply` `{ month, tx_ids, move_targets, request_id }` — recategorize selected transactions for that month; optional target move stays in that month. If an Apply is interrupted, the next Apply for that month finishes the pending journal even with a new `request_id`, and it leaves later household target or category edits unchanged.
+- `moves.apply` `{ month, tx_ids, move_targets, request_id }` — recategorize selected transactions for that month; optional target move stays in that month. If an Apply is interrupted, `budget.get` returns `pending_move` for that month. Finish it with `moves.apply` `{ month, finish_pending: true }`. A different new selection is rejected until that unfinished move is finished. Later household target or category edits stay unchanged.
 - `tx.refund` `{ tx_id, category, mark_refund: true }` — count an excluded credit as a refund
 - `tx.update` `{ tx_id, fund_id }` categorizes a transaction as a transfer to that sinking fund. Send `fund_id: ""` to undo. If the amount may already be counted, the response asks the user to send `match_action: "link"` or `"separate"`.
 

@@ -49,7 +49,7 @@
 - Tap **Balance month** to see and edit every category and savings amount for this month only. **Left to assign** is income minus those assignments. Category rows still show how much of each category is left.
 - Changing income, savings, or a this-month target does not change any other month.
 - If some transactions need review, tap the yellow banner. Normal exclusions such as transfers and card payments stay under **View** and do not inflate that warning.
-- After new categories are added, tap **Review moves** to confirm suggested recategorizations for the selected month. Clear matches start selected. Nothing moves until you tap Apply. You can move this month's targets with the transactions or keep targets as they are.
+- After new categories are added, tap **Review moves** to confirm suggested recategorizations for the selected month. Clear matches start selected. Nothing moves until you tap Apply. You can move this month's targets with the transactions or keep targets as they are. If a move is interrupted, the month screen says it didn't finish. Open Review moves and tap **Finish unfinished move**.
 - A purchase refund shows a **Refund** pill and reduces spending in its category. It does not count as income. Open a needs-review credit and tap **Mark as refund** if it is a real purchase refund.
 - Fold Checking CSV imports record paychecks/income deposits as **Income** rows (green **+$X** with an **Income** pill). Transfers, savings moves, refunds, and reimbursements stay excluded.
 - To log income by hand: tap **+ Log**, choose **Income**, enter the amount, and tap **Save income**. If a month has no income yet, **+ Log Income** appears on the income line.

@@ -613,7 +613,6 @@ function finishMovesApply_(ss, journal) {
     );
     applyTargetMoves_(ss, journal.month, preview, journal.before_targets || null);
   }
-  var budget = handleBudgetGet_(ss, { month: journal.month });
   var result = {
     applied: true,
     reused: false,
@@ -627,9 +626,10 @@ function finishMovesApply_(ss, journal) {
     preview: preview,
     planned_moves: planned,
     applied_tx_ids: journal.applied_tx_ids || [],
-    before_targets: journal.before_targets || null,
-    budget: budget
+    before_targets: journal.before_targets || null
   };
+  writeAppliedMove_(ss, journal.request_id, journal.month, result);
+  result.budget = handleBudgetGet_(ss, { month: journal.month });
   writeAppliedMove_(ss, journal.request_id, journal.month, result);
   return result;
 }
@@ -640,6 +640,34 @@ function resumePendingMovesApply_(ss, pending) {
   return resumed;
 }
 
+function publicPendingMove_(ss, pending) {
+  if (!pending) return null;
+  var planned = pending.planned_moves || [];
+  var table = readTable_(getTab_(ss, 'Transactions'));
+  var moves = [];
+  var remaining = 0;
+  for (var i = 0; i < planned.length; i++) {
+    var found = findTxRow_(table, planned[i].tx_id);
+    var done = !!(found && String(found.category || '').trim() === planned[i].to_category);
+    if (!done) remaining++;
+    moves.push({
+      tx_id: String(planned[i].tx_id || ''),
+      description: found ? String(found.description || '') : '',
+      amount: found ? roundCents_(found.amount) : roundCents_(planned[i].amount),
+      from_category: String(planned[i].from_category || ''),
+      to_category: String(planned[i].to_category || ''),
+      done: done
+    });
+  }
+  return {
+    month: pending.month,
+    move_targets: !!pending.move_targets,
+    planned_count: planned.length,
+    remaining_count: remaining,
+    moves: moves
+  };
+}
+
 function handleMovesApply_(ss, req) {
   var month = normalizeMonth_(req.month);
   if (!month) throw makeError_('VALIDATION', 'month (YYYY-MM) is required');
@@ -647,7 +675,16 @@ function handleMovesApply_(ss, req) {
   if (!requestId) requestId = 'mv-' + Utilities.getUuid();
 
   var pendingMonth = findPendingMoveForMonth_(ss, month);
-  if (pendingMonth) return resumePendingMovesApply_(ss, pendingMonth);
+  if (isTruthy_(req.finish_pending)) {
+    if (!pendingMonth) throw makeError_('VALIDATION', 'No unfinished category move for this month');
+    return resumePendingMovesApply_(ss, pendingMonth);
+  }
+  if (pendingMonth) {
+    if (String(pendingMonth.request_id || '') === requestId) {
+      return resumePendingMovesApply_(ss, pendingMonth);
+    }
+    throw makeError_('PENDING_MOVE', 'Finish the unfinished category move first.');
+  }
 
   var prior = findAppliedMoveRow_(ss, requestId);
   if (prior && prior.status === 'complete' && prior.budget) {
@@ -815,6 +852,7 @@ function attachCategoryReview_(ss, payload) {
   payload.needs_review_count = needsReview;
   payload.move_suggestions = buildMoveSuggestions_(ss, month);
   payload.move_suggestion_count = payload.move_suggestions.length;
+  payload.pending_move = publicPendingMove_(ss, findPendingMoveForMonth_(ss, month));
   return payload;
 }
 

@@ -616,14 +616,16 @@
     </header>
     <main class="content">
       <p id="moves-month-label" class="assign-help"></p>
-      <p class="assign-help">Clear matches are selected. Uncheck any you want to leave. Nothing moves until you tap Apply.</p>
+      <p id="moves-help" class="assign-help">Clear matches are selected. Uncheck any you want to leave. Nothing moves until you tap Apply.</p>
+      <div id="moves-pending" class="inline-alert" role="status" hidden></div>
+      <div id="moves-pending-list" class="surface-list" hidden></div>
       <div id="moves-groups"></div>
       <div id="moves-empty" class="empty-state" hidden>
         <p class="empty-title">No moves to review</p>
         <p class="empty-copy">This month has no suggested category moves.</p>
       </div>
       <div id="moves-apply-bar" class="moves-apply-bar">
-        <div class="field">
+        <div id="moves-target-field" class="field">
           <span class="field-label">Targets for this month</span>
           <div id="moves-target-mode" class="segmented" role="radiogroup" aria-label="Target handling">
             <button type="button" class="seg-btn is-active" data-move-targets="yes" role="radio" aria-checked="true">Move targets with the transactions</button>
@@ -635,6 +637,7 @@
         </div>
         <p id="moves-summary" class="assign-help tabular" role="status"></p>
         <p id="moves-error" class="inline-error" role="alert" hidden></p>
+        <button id="btn-finish-moves" class="action-btn action-primary full-width" type="button" hidden>Finish unfinished move</button>
         <button id="btn-apply-moves" class="action-btn action-primary full-width" type="button">Apply moves</button>
       </div>
     </main>

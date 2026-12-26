@@ -61,6 +61,7 @@ describe('new categories, review moves, refunds, and review banner', () => {
     });
     assert.equal(res.ok, true);
     assert.equal(res.data.moved_count, 1);
+    assert.equal(res.data.budget.pending_move, null);
     const after = api.call('budget.get', { month: '2026-12' }).data;
     assert.equal(after.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Medical');
     assert.equal(after.buckets.find((b) => b.category === 'Shopping & Family').target, shoppingBefore - 80);
@@ -372,11 +373,19 @@ describe('new categories, review moves, refunds, and review banner', () => {
     assert.equal(mid.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Medical');
     assert.equal(mid.transactions.find((t) => t.tx_id === 'tx_dec_util').category, 'Bills & Home');
 
+    assert.equal(mid.pending_move.planned_count, 2);
+    const blocked = api.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_util'],
+      move_targets: false,
+      request_id: 'req-tx-fail-2'
+    });
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.error.message, /unfinished category move/i);
+    assert.equal(api.call('budget.get', { month: '2026-12' }).data.transactions.find((t) => t.tx_id === 'tx_dec_util').category, 'Bills & Home');
     const retryNewId = api.call('moves.apply', {
       month: '2026-12',
-      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
-      move_targets: true,
-      request_id: 'req-tx-fail-2'
+      finish_pending: true
     });
     assert.equal(retryNewId.ok, true);
     const afterTxFail = api.call('budget.get', { month: '2026-12' }).data;
@@ -408,14 +417,25 @@ describe('new categories, review moves, refunds, and review banner', () => {
     });
     assert.equal(targetFail.ok, false);
     targetSheet.getRange = originalTargetGetRange;
+    const pendingTargets = apiTargets.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(pendingTargets.pending_move.planned_count, 2);
+    assert.equal(pendingTargets.pending_move.remaining_count, 0);
+    assert.equal(pendingTargets.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Medical');
+    assert.equal(pendingTargets.transactions.find((t) => t.tx_id === 'tx_dec_util').category, 'Utilities');
+    const blockedTargets = apiTargets.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_ins'],
+      move_targets: false,
+      request_id: 'req-target-fail-2'
+    });
+    assert.equal(blockedTargets.ok, false);
     const retryTargets = apiTargets.call('moves.apply', {
       month: '2026-12',
-      tx_ids: ['tx_dec_util'],
-      move_targets: true,
-      request_id: 'req-target-fail-2'
+      finish_pending: true
     });
     assert.equal(retryTargets.ok, true);
     const afterTargetFail = apiTargets.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(afterTargetFail.pending_move, null);
     assert.equal(afterTargetFail.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Medical');
     assert.equal(afterTargetFail.transactions.find((t) => t.tx_id === 'tx_dec_util').category, 'Utilities');
     assert.equal(afterTargetFail.buckets.find((b) => b.category === 'Medical').target, 80);

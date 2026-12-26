@@ -52,6 +52,33 @@ const server = http.createServer((req, res) => {
     send(res, 200, JSON.stringify({ ok: true }));
     return;
   }
+  if (req.method === 'POST' && url.pathname === '/test/interrupt-apply-targets') {
+    api = loadBackend({ seed: releaseSeed() });
+    failNext = '';
+    const sheet = api.ss.getSheetByName('Targets');
+    const originalGetRange = sheet.getRange.bind(sheet);
+    let writes = 0;
+    sheet.getRange = function() {
+      const range = originalGetRange.apply(sheet, arguments);
+      const setValues = range.setValues.bind(range);
+      range.setValues = function(values) {
+        writes += 1;
+        if (writes === 2) throw new Error('Synthetic target write failure');
+        return setValues(values);
+      };
+      return range;
+    };
+    const preview = api.call('moves.preview', { month: '2026-12' });
+    const first = api.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: preview.data.selected_ids,
+      move_targets: true,
+      request_id: 'req-interrupt-targets'
+    });
+    sheet.getRange = originalGetRange;
+    send(res, 200, JSON.stringify({ ok: first.ok === false, pending: api.call('budget.get', { month: '2026-12' }).data.pending_move }));
+    return;
+  }
   if (req.method === 'POST' && url.pathname === '/test/fail-next') {
     let raw = '';
     req.on('data', (c) => { raw += c; });
