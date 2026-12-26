@@ -4,11 +4,23 @@ An ultra-simple 1-screen iPhone-first Family Budget PWA backed by a private Goog
 
 ## Architecture
 - **Static PWA shell** (hosted on GitHub Pages): zero personal data, zero financial numbers, zero secrets.
-- **Private Google Sheet**: 4 tabs (`Transactions`, `Targets`, `Settings`, `SinkingFunds`). Private merchant categorization and exclusion rules live only in the `Settings` tab.
-- **Standalone Apps Script API**: verifies Google Sign-In ID tokens against an owner allowlist and issues salted opaque session tokens stored in Script Properties.
+- **Private Google Sheet**: tabs (`Transactions`, `Targets`, `Settings`, `SinkingFunds`, `MonthIncome`). Private merchant categorization and exclusion rules live only in the `Settings` tab.
+- **Standalone Apps Script API** (`apps-script/`): verifies Google Sign-In ID tokens against an owner allowlist and issues salted opaque session tokens stored in Script Properties.
+- **Quality process**: [DESIGN.md](DESIGN.md), [CONTRIBUTING.md](CONTRIBUTING.md), automated unit/backend/iPhone WebKit tests.
+
+## Deploy
+
+Do not deploy from an agent PR. A human deployer should:
+
+1. Update the existing Apps Script project from `apps-script/` without changing Script Properties.
+2. Confirm `MonthIncome` exists or will be created on first load. Do not change `Transactions` columns.
+3. Create a new version of the existing web-app deployment so the `/exec` URL stays the same.
+4. Merge the frontend only after the backend is live, then confirm GitHub Pages and service worker cache `family-budget-shell-v5`.
+5. Smoke-check on iPhone: sign in, switch months, edit income, restore excluded income, and confirm a custom amount is not overwritten.
 
 ## Features
 - Month picker with big **Left to Spend** hero card and progress bar.
+- Adjustable monthly income: each month budgets received income by default, or a custom amount that sync will not overwrite. The income card shows left to assign, over-assignment, or that the month is balanced.
 - 7 clean editable monthly category buckets (tap a bucket to filter transactions, tap its target to edit for this month or all future months).
 - Recent transactions list with 1-tap recategorize and 2-tap delete.
 - **Month pace**: day-of-month tick on the hero progress bar plus an ahead/over-pace label.

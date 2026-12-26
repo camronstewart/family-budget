@@ -1,0 +1,95 @@
+# Family Budget design standard
+
+Family Budget is a one-screen iPhone PWA. A household member should understand the selected month in about 30 seconds and see the next action without hunting.
+
+## 30-second month read
+
+On the first screen, in this order:
+
+1. **Which month** is selected.
+2. **Left to spend** — money still available in spending categories.
+3. **Income** — budgeted amount, amount received, and whether the month is balanced.
+4. **What to do next** — assign leftover income, fix an over-assignment, edit a category, log, or sync.
+
+If a number needs a sentence to be trusted, put that sentence next to the number.
+
+## Plain-language calculations
+
+Use these labels and meanings everywhere:
+
+| Label | Meaning |
+| --- | --- |
+| Received income | Non-excluded income transactions in the selected month. |
+| Budgeted income | The amount this month is allowed to assign. Defaults to received income. A custom amount stays until someone switches back to received income. |
+| Assigned to spend | Sum of this month's spending-category targets. |
+| Assigned to savings | This month's savings assignment. It is not spendable cash. |
+| Left to assign | Budgeted income minus spending assignments minus savings. |
+| Left to spend | Assigned to spend minus money already spent. Savings is not subtracted again. |
+
+Rules:
+
+- Changing one month never changes another month.
+- Newly imported or restored income updates budgeted income only while the month is using received income.
+- A custom budgeted amount is not overwritten by sync, import, or restore.
+- If received income differs from a custom amount, show a clear notice and a way to use received income.
+- If assignments exceed budgeted income, warn in words, not color alone.
+- When left to assign is $0, say the month is balanced.
+
+## Balancing a month
+
+Balancing must be obvious:
+
+- Show **Left to assign** or **Month balanced** on the income card.
+- Tell the user to tap a category target or Savings to assign this month only.
+- Category edits opened while balancing default to **This month only**.
+- Keep **All future months** available for the existing default-target workflow.
+
+## Layout and type
+
+- One column, max width 480px, 16px page padding.
+- Background `#fafaf9`, cards white, 18px card radius, 1px `#e7e5e4` borders.
+- Font: system UI (`-apple-system`, SF Pro, Segoe UI). Body 16px. Hero amount 44px / 800. Section titles 16px / 700. Hints and meta 13px.
+- Use tabular numbers for money.
+- Keep 8px rhythm: 8 / 12 / 16 / 24.
+- Do not add extra screens for routine budget work. Sheets are for edits.
+
+## Tap targets and safe areas
+
+- Interactive controls are at least 44×44px.
+- Top bar respects `safe-area-inset-top`. Bottom bar and sheets respect `safe-area-inset-bottom`.
+- Primary actions stay reachable above the home indicator.
+- Do not rely on hover.
+
+## Accessibility
+
+- Visible `:focus-visible` outline.
+- Icon-only buttons have `aria-label`.
+- Status is never color-only: pair color with text such as Over budget, Month balanced, or $40 left to assign.
+- Notices use `role="status"` or `role="alert"`.
+- Contrast: body text `#1c1917` on `#fafaf9` / white; secondary text no lighter than `#57534e` for essential labels.
+- Honor `prefers-reduced-motion`.
+
+## Empty, loading, error, saved
+
+| State | Required treatment |
+| --- | --- |
+| Loading | Keep the month label, show “Loading [Month]…” and disable duplicate refreshes. |
+| Empty transactions | Explain Sync CSV or + Log. |
+| Empty income | Say no income received yet, and offer Log income or Edit budgeted income. |
+| Error | Keep the last good month on screen when possible, and show a plain error with Retry. |
+| Saved | Toast that names what changed and the month, e.g. “Saved December income ($4,200)”. |
+| Offline / failed save | Leave the sheet open, keep the typed amount, and show the error on the sheet. |
+
+## Income feature checklist
+
+- Budgeted income and received income are both visible.
+- Edit is a 44px control labeled Edit income.
+- Custom vs received is stated in words.
+- Mismatch notice is visible without opening a sheet.
+- Left to assign / over-assigned / balanced is visible.
+- Savings assignment is visible and labeled as not part of Left to spend.
+- Month switch updates every income figure.
+
+## Review before implementation
+
+For any user-facing change, write the intended 30-second read, labels, and states first. Then implement, then compare iPhone screenshots against this standard.

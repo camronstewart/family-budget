@@ -24,7 +24,9 @@
     splitCat1: '',
     splitCat2: '',
     sweepSplit: false,
-    sweepFundId: ''
+    sweepFundId: '',
+    incomeMode: 'actual',
+    loading: false
   };
 
   const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
@@ -184,13 +186,26 @@
     $('month-label').textContent = formatMonthLabel(state.month);
     const refreshBtn = $('btn-refresh');
     refreshBtn.classList.add('is-spinning');
+    state.loading = true;
+    $('load-status').hidden = false;
+    $('load-status').textContent = 'Loading ' + formatMonthLabel(state.month) + '…';
+    $('load-error').hidden = true;
     try {
       const data = await api('budget.get', { month: state.month });
       state.data = data;
+      $('app-view').classList.remove('is-unloaded');
+      window.scrollTo(0, 0);
       renderAll();
     } catch (err) {
+      $('load-error-text').textContent = state.data
+        ? ((err.message || 'Could not load this month.') + ' The last loaded month is still shown.')
+        : (err.message || 'Could not load this month.');
+      $('load-error').hidden = false;
+      if (!state.data) $('app-view').classList.add('is-unloaded');
       showToast(err.message || 'Could not load budget');
     } finally {
+      state.loading = false;
+      $('load-status').hidden = true;
       refreshBtn.classList.remove('is-spinning');
     }
   }
@@ -201,6 +216,7 @@
     renderHero(state.data.summary);
     renderPace();
     renderIncomeStrip();
+    renderIncomePlan();
     renderSweepRow();
     renderBuckets(state.data.buckets || []);
     renderSinkingFunds(state.data.sinking_funds || []);
@@ -231,7 +247,7 @@
     statusEl.textContent = label;
     statusEl.className = 'status-pill status-' + level;
 
-    $('hero-spent-line').textContent = formatMoney(spent) + ' spent of ' + formatMoney(target);
+    $('hero-spent-line').textContent = formatMoney(spent) + ' spent of ' + formatMoney(target) + ' assigned';
     $('hero-pct').textContent = Math.round(pct) + '%';
 
     const clamped = Math.min(100, Math.max(0, pct));
@@ -348,7 +364,6 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'tx-row' + (excluded ? ' is-excluded' : '') + (income ? ' is-income' : '');
-      btn.setAttribute('role', 'listitem');
       btn.addEventListener('click', () => openTxSheet(tx));
 
       const info = document.createElement('span');
@@ -583,7 +598,9 @@
 
   function openTargetSheet(bucket) {
     state.editingTargetBucket = bucket;
-    state.targetScope = bucket.has_month_override ? 'month' : 'default';
+    const assignStatus = summaryOf().assign_status;
+    const balancing = assignStatus && assignStatus !== 'balanced';
+    state.targetScope = bucket.has_month_override || balancing ? 'month' : 'default';
     $('sheet-target-title').textContent = bucket.category;
     $('target-amount-label').textContent = 'Monthly target (' + formatMonthLabel(state.month) + ')';
     $('target-amount').value = String(bucket.target || 0);
@@ -627,7 +644,7 @@
         month: state.month
       });
       $('sheet-target').close();
-      showToast('Saved ' + state.editingTargetBucket.category + ' target (' + formatMoney(amt) + ')');
+      showToast('Saved ' + formatMonthLabel(state.month) + ' ' + state.editingTargetBucket.category + ' target (' + formatMoney(amt) + ')');
       await loadBudget();
     } catch (err) {
       errEl.textContent = err.message || 'Could not save target.';
@@ -1039,7 +1056,7 @@
 
   function renderIncomeStrip() {
     const sm = summaryOf();
-    const income = Number(sm.income_total || 0);
+    const income = Number(sm.received_income !== undefined ? sm.received_income : (sm.income_total || 0));
     const spent = Number(sm.spent_total !== undefined ? sm.spent_total : (sm.total_spent || 0));
     const net = round2(income - spent);
     $('income-amt').textContent = formatMoney(income);
@@ -1048,6 +1065,149 @@
     netEl.textContent = (net > 0 ? '+' : net < 0 ? '-' : '') + formatMoney(Math.abs(net));
     netEl.className = income <= 0 && spent <= 0 ? '' : (net >= 0 ? 'is-pos' : 'is-neg');
     $('btn-log-income').hidden = income > 0;
+  }
+
+  function renderIncomePlan() {
+    const sm = summaryOf();
+    const budgeted = Number(sm.budgeted_income !== undefined ? sm.budgeted_income : (sm.income_total || 0));
+    const received = Number(sm.received_income !== undefined ? sm.received_income : (sm.income_total || 0));
+    const mode = sm.income_mode === 'custom' ? 'custom' : 'actual';
+    const savings = Number(sm.assigned_to_savings || 0);
+    const leftAssign = Number(sm.left_to_assign !== undefined ? sm.left_to_assign : (budgeted - Number(sm.total_target || 0) - savings));
+    const status = sm.assign_status || (Math.round(leftAssign * 100) === 0 ? 'balanced' : (leftAssign < 0 ? 'over' : 'left'));
+
+    $('plan-budgeted').textContent = formatMoney(budgeted);
+    $('plan-received').textContent = formatMoney(received);
+    $('plan-mode').textContent = mode === 'custom' ? 'Custom amount for this month' : 'Using received income';
+    $('savings-amount').textContent = formatMoney(savings);
+
+    const mismatch = $('income-mismatch');
+    const useActual = $('btn-use-actual-income');
+    if (sm.income_mismatch) {
+      mismatch.hidden = false;
+      mismatch.textContent = 'Received income is ' + formatMoney(received) + ', but this month is budgeted at ' + formatMoney(budgeted) + '.';
+      useActual.hidden = false;
+    } else {
+      mismatch.hidden = true;
+      useActual.hidden = true;
+    }
+
+    const amountEl = $('assign-amount');
+    const helpEl = $('assign-help');
+    const labelEl = $('assign-label');
+    if (status === 'balanced') {
+      labelEl.textContent = 'Month balanced';
+      amountEl.textContent = formatMoney(0);
+      amountEl.className = 'plan-value tabular is-ok';
+      helpEl.textContent = 'Every dollar of budgeted income is assigned to spending or savings.';
+    } else if (status === 'over') {
+      labelEl.textContent = 'Over-assigned';
+      amountEl.textContent = formatMoney(Math.abs(leftAssign)) + ' over';
+      amountEl.className = 'plan-value tabular is-over';
+      helpEl.textContent = 'Assignments are higher than budgeted income. Lower a category or savings.';
+    } else {
+      labelEl.textContent = 'Left to assign';
+      amountEl.textContent = formatMoney(leftAssign);
+      amountEl.className = 'plan-value tabular';
+      helpEl.textContent = received <= 0 && mode === 'actual'
+        ? 'No income received yet. Log income or set a custom amount, then assign it.'
+        : 'Tap a category target or Savings to assign this leftover amount.';
+    }
+  }
+
+  function setIncomeMode(mode) {
+    state.incomeMode = mode === 'custom' ? 'custom' : 'actual';
+    document.querySelectorAll('#sheet-income [data-income-mode]').forEach((btn) => {
+      const active = btn.dataset.incomeMode === state.incomeMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    $('income-custom-field').hidden = state.incomeMode !== 'custom';
+  }
+
+  function openIncomeSheet() {
+    const sm = summaryOf();
+    const mode = sm.income_mode === 'custom' ? 'custom' : 'actual';
+    $('sheet-income-sub').textContent = formatMonthLabel(state.month) + ' · received ' + formatMoney(sm.received_income || sm.income_total || 0);
+    $('income-custom-amount').value = mode === 'custom' ? String(sm.budgeted_income || 0) : String(sm.received_income || sm.income_total || 0);
+    $('income-error').hidden = true;
+    setIncomeMode(mode);
+    $('sheet-income').showModal();
+    if (mode === 'custom') setTimeout(() => $('income-custom-amount').focus(), 60);
+  }
+
+  async function submitIncomeForm(e) {
+    e.preventDefault();
+    const errEl = $('income-error');
+    const payload = { month: state.month, income_mode: state.incomeMode };
+    if (state.incomeMode === 'custom') {
+      const amt = parseMoneyInput($('income-custom-amount').value);
+      if (!isFinite(amt) || amt < 0) {
+        errEl.textContent = 'Enter a custom amount of $0 or more.';
+        errEl.hidden = false;
+        return;
+      }
+      payload.custom_amount = amt;
+    }
+    const btn = $('btn-save-income');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    try {
+      await api('income.save', payload);
+      $('sheet-income').close();
+      const savedAmt = state.incomeMode === 'custom' ? payload.custom_amount : (summaryOf().received_income || 0);
+      showToast('Saved ' + formatMonthLabel(state.month) + ' income (' + formatMoney(state.incomeMode === 'custom' ? payload.custom_amount : savedAmt) + ')');
+      await loadBudget();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not save income.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save income';
+    }
+  }
+
+  async function useActualIncome() {
+    try {
+      await api('income.save', { month: state.month, income_mode: 'actual' });
+      showToast(formatMonthLabel(state.month) + ' now uses received income');
+      await loadBudget();
+    } catch (err) {
+      showToast(err.message || 'Could not switch to received income');
+    }
+  }
+
+  function openSavingsSheet() {
+    const sm = summaryOf();
+    $('sheet-savings-sub').textContent = formatMonthLabel(state.month) + ' only';
+    $('savings-assign-amount').value = String(sm.assigned_to_savings || 0);
+    $('savings-error').hidden = true;
+    $('sheet-savings').showModal();
+    setTimeout(() => $('savings-assign-amount').focus(), 60);
+  }
+
+  async function submitSavingsForm(e) {
+    e.preventDefault();
+    const errEl = $('savings-error');
+    const amt = parseMoneyInput($('savings-assign-amount').value);
+    if (!isFinite(amt) || amt < 0) {
+      errEl.textContent = 'Enter a savings amount of $0 or more.';
+      errEl.hidden = false;
+      return;
+    }
+    const btn = $('btn-save-savings');
+    btn.disabled = true;
+    try {
+      await api('savings.save', { month: state.month, savings_amount: amt });
+      $('sheet-savings').close();
+      showToast('Saved ' + formatMonthLabel(state.month) + ' savings (' + formatMoney(amt) + ')');
+      await loadBudget();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not save savings.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   // ── v3: Month-end surplus sweep ───────────────────────────────────────────
@@ -1349,6 +1509,15 @@
     });
 
     $('btn-refresh').addEventListener('click', loadBudget);
+    $('btn-retry-load').addEventListener('click', loadBudget);
+    $('btn-edit-income').addEventListener('click', openIncomeSheet);
+    $('btn-use-actual-income').addEventListener('click', useActualIncome);
+    $('btn-edit-savings').addEventListener('click', openSavingsSheet);
+    $('form-income').addEventListener('submit', submitIncomeForm);
+    $('form-savings').addEventListener('submit', submitSavingsForm);
+    document.querySelectorAll('#sheet-income [data-income-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => setIncomeMode(btn.dataset.incomeMode));
+    });
 
     $('btn-signout').addEventListener('click', async () => {
       try { await api('auth.logout'); } catch (_) {}
@@ -1427,7 +1596,10 @@
   function boot() {
     wireEvents();
     registerServiceWorker();
-    if (state.session || typeof window.__BUDGET_MOCK_API__ === 'function') {
+    if (state.session || typeof window.__BUDGET_MOCK_API__ === 'function' || (CFG.WEB_APP_URL && String(CFG.WEB_APP_URL).charAt(0) === '/')) {
+      if (!state.session && CFG.WEB_APP_URL && String(CFG.WEB_APP_URL).charAt(0) === '/') {
+        state.session = 'test-session';
+      }
       showAppView();
       loadBudget();
     } else {
