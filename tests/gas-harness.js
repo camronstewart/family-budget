@@ -219,7 +219,7 @@ function loadBackend(options) {
 
   vm.createContext(context);
   const dir = path.join(__dirname, '..', 'apps-script');
-  ['api.gs', 'budget.gs', 'csv.gs', 'income.gs'].forEach((file) => {
+  ['api.gs', 'budget.gs', 'csv.gs', 'income.gs', 'savings.gs'].forEach((file) => {
     vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context, { filename: file });
   });
 
@@ -241,4 +241,29 @@ function loadBackend(options) {
   return { context, ss, props, call, token };
 }
 
-module.exports = { loadBackend, defaultSeed, createSpreadsheet };
+function savingsSeed() {
+  const seed = defaultSeed();
+  seed.SinkingFunds = [
+    ['id', 'name', 'goal_amount', 'saved_amount', 'monthly_target', 'target_date', 'icon', 'updated_at', 'account_id'],
+    ['fund_trips', 'Family Trips', 6000, 3000, 250, '', 'plane', '', 'm1_hysa'],
+    ['fund_car', 'Car Replacement', 8000, 2000, 200, '', 'car', '', 'm1_hysa'],
+    ['fund_gifts', 'Christmas & Gifts', 1500, 1000, 100, '', 'gift', '', 'm1_hysa'],
+    ['fund_demo', 'Car repair', 1200, 400, 100, '2027-06', 'car', '', '']
+  ];
+  seed.SavingsBalances = [
+    ['account_id', 'account_name', 'balance', 'last_updated'],
+    ['m1_hysa', 'M1 High-Yield Savings', 10000, '2026-12-26T12:00:00.000Z'],
+    ['schwab_family', 'Schwab Family Saving', 2400, '2026-12-26T12:00:00.000Z'],
+    ['navy_federal', 'Navy Federal savings', 1500, '2026-12-26T12:00:00.000Z']
+  ];
+  seed.SavingsAccounts = [
+    ['account_id', 'account_name', 'minimum_balance', 'updated_at'],
+    ['m1_hysa', 'M1 High-Yield Savings', 3000, '2026-12-26T12:00:00.000Z']
+  ];
+  seed.Transactions.push(
+    ['tx_dec_save_out', '2026-12-20', '2026-12', 'Sample transfer to savings', 250, 'Excluded', 'plaid', '2026-12-20|sample transfer to savings|-25000|1', true, 'savings_investment', '2026-12-20T00:00:00.000Z', '2026-12-20T00:00:00.000Z']
+  );
+  return seed;
+}
+
+module.exports = { loadBackend, defaultSeed, savingsSeed, createSpreadsheet };

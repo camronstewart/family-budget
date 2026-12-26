@@ -90,6 +90,8 @@ Balancing must be obvious:
 - Left to assign / over-assigned / balanced is visible.
 - Savings assignment is visible and labeled as not part of Available to spend.
 - A sinking fund deposit names the month the money comes from and shows Available to spend before and after.
+- Savings accounts show the synced balance, last-updated time, minimum kept aside, amount available for sinking funds, each fund allocation, and unassigned money. Missing balances say they are unavailable.
+- Assigning money already in savings does not change this month's Available to spend. A linked monthly deposit shows the pending transfer and Available to spend before and after.
 - Month switch updates every income figure.
 
 ## Review before implementation

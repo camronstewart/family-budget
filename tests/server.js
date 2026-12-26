@@ -3,7 +3,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { loadBackend } = require('./gas-harness.js');
+const { loadBackend, savingsSeed } = require('./gas-harness.js');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT || 4173);
@@ -36,6 +36,12 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'POST' && url.pathname === '/test/reset') {
     api = loadBackend();
+    failNext = '';
+    send(res, 200, JSON.stringify({ ok: true }));
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/test/seed-savings') {
+    api = loadBackend({ seed: savingsSeed() });
     failNext = '';
     send(res, 200, JSON.stringify({ ok: true }));
     return;

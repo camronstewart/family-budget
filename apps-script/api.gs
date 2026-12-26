@@ -79,6 +79,9 @@ function dispatchAction_(ss, auth, action, req) {
     case 'income.save': return handleIncomeSave_(ss, req);
     case 'savings.save': return handleSavingsSave_(ss, req);
     case 'plan.save':   return handlePlanSave_(ss, req);
+    case 'savings.account.save': return handleSavingsAccountSave_(ss, req);
+    case 'savings.allocate': return handleSavingsAllocate_(ss, req);
+    case 'fund.link':   return handleFundLink_(ss, req);
     default:
       throw makeError_('UNKNOWN_ACTION', 'Unknown action: ' + action);
   }
