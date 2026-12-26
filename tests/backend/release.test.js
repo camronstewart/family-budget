@@ -255,6 +255,10 @@ describe('new categories, review moves, refunds, and review banner', () => {
     assert.equal(byId.tx_smiths, undefined);
     assert.equal(byId.tx_gift_touched.selected, false);
     assert.equal(byId.tx_gift_touched.to_category, 'Gifts & Holidays');
+    assert.equal(api.context.matchNewCategory_('SINGAPORE AIR'), null);
+    assert.equal(api.context.matchNewCategory_('PINNACLE MART'), null);
+    assert.equal(api.context.matchNewCategory_('THE GAP KIDS').category, 'Clothing');
+    assert.equal(api.context.matchNewCategory_('SP SHOPXEROSHOES').category, 'Clothing');
     assert.deepEqual(
       suggestions.map((s) => s.to_category).filter((cat, idx, all) => all.indexOf(cat) === idx),
       ['Medical', 'Utilities', 'Insurance', 'Debt', 'Subscriptions', 'Clothing', 'Gifts & Holidays']
@@ -338,6 +342,193 @@ describe('new categories, review moves, refunds, and review banner', () => {
     });
     assert.equal(again.data.reused, true);
     assert.equal(api.call('budget.get', { month: '2026-12' }).data.buckets.find((b) => b.category === 'Medical').target, 80);
+  });
+
+  it('recovers an interrupted Apply after a new Review moves request id', () => {
+    const api = loadBackend({ seed: releaseSeed() });
+    const before = api.call('budget.get', { month: '2026-12' }).data;
+    const txSheet = api.ss.getSheetByName('Transactions');
+    const originalTxGetRange = txSheet.getRange.bind(txSheet);
+    let txWrites = 0;
+    txSheet.getRange = function() {
+      const range = originalTxGetRange.apply(txSheet, arguments);
+      const setValues = range.setValues.bind(range);
+      range.setValues = function(values) {
+        txWrites += 1;
+        if (txWrites === 2) throw new Error('Synthetic transaction write failure');
+        return setValues(values);
+      };
+      return range;
+    };
+    const first = api.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-tx-fail-1'
+    });
+    assert.equal(first.ok, false);
+    txSheet.getRange = originalTxGetRange;
+    const mid = api.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(mid.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Medical');
+    assert.equal(mid.transactions.find((t) => t.tx_id === 'tx_dec_util').category, 'Bills & Home');
+
+    const retryNewId = api.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-tx-fail-2'
+    });
+    assert.equal(retryNewId.ok, true);
+    const afterTxFail = api.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(afterTxFail.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Medical');
+    assert.equal(afterTxFail.transactions.find((t) => t.tx_id === 'tx_dec_util').category, 'Utilities');
+    assert.equal(afterTxFail.buckets.find((b) => b.category === 'Medical').target, 80);
+    assert.equal(afterTxFail.buckets.find((b) => b.category === 'Utilities').target, 120);
+    assert.equal(afterTxFail.summary.assigned_to_spend, before.summary.assigned_to_spend);
+
+    const apiTargets = loadBackend({ seed: releaseSeed() });
+    const targetSheet = apiTargets.ss.getSheetByName('Targets');
+    const originalTargetGetRange = targetSheet.getRange.bind(targetSheet);
+    let targetWrites = 0;
+    targetSheet.getRange = function() {
+      const range = originalTargetGetRange.apply(targetSheet, arguments);
+      const setValues = range.setValues.bind(range);
+      range.setValues = function(values) {
+        targetWrites += 1;
+        if (targetWrites === 2) throw new Error('Synthetic target write failure');
+        return setValues(values);
+      };
+      return range;
+    };
+    const targetFail = apiTargets.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-target-fail-1'
+    });
+    assert.equal(targetFail.ok, false);
+    targetSheet.getRange = originalTargetGetRange;
+    const retryTargets = apiTargets.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-target-fail-2'
+    });
+    assert.equal(retryTargets.ok, true);
+    const afterTargetFail = apiTargets.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(afterTargetFail.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Medical');
+    assert.equal(afterTargetFail.transactions.find((t) => t.tx_id === 'tx_dec_util').category, 'Utilities');
+    assert.equal(afterTargetFail.buckets.find((b) => b.category === 'Medical').target, 80);
+    assert.equal(afterTargetFail.buckets.find((b) => b.category === 'Utilities').target, 120);
+    assert.equal(afterTargetFail.summary.assigned_to_spend, before.summary.assigned_to_spend);
+  });
+
+  it('does not overwrite a later target or category edit after a failed Apply', () => {
+    const api = loadBackend({ seed: releaseSeed() });
+    const sheet = api.ss.getSheetByName('Targets');
+    const originalGetRange = sheet.getRange.bind(sheet);
+    let writes = 0;
+    sheet.getRange = function() {
+      const range = originalGetRange.apply(sheet, arguments);
+      const setValues = range.setValues.bind(range);
+      range.setValues = function(values) {
+        writes += 1;
+        if (writes === 2) throw new Error('Synthetic target write failure');
+        return setValues(values);
+      };
+      return range;
+    };
+    const first = api.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-edit-1'
+    });
+    assert.equal(first.ok, false);
+    sheet.getRange = originalGetRange;
+    assert.equal(api.call('target.save', {
+      category: 'Medical',
+      target_amount: 25,
+      scope: 'month',
+      month: '2026-12'
+    }).ok, true);
+    const retryTarget = api.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-edit-1'
+    });
+    assert.equal(retryTarget.ok, true);
+    const afterTargetEdit = api.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(afterTargetEdit.buckets.find((b) => b.category === 'Medical').target, 25);
+    assert.equal(afterTargetEdit.buckets.find((b) => b.category === 'Utilities').target, 120);
+    assert.equal(afterTargetEdit.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Medical');
+
+    const apiTx = loadBackend({ seed: releaseSeed() });
+    const txSheet = apiTx.ss.getSheetByName('Transactions');
+    const originalTxGetRange = txSheet.getRange.bind(txSheet);
+    let txWrites = 0;
+    txSheet.getRange = function() {
+      const range = originalTxGetRange.apply(txSheet, arguments);
+      const setValues = range.setValues.bind(range);
+      range.setValues = function(values) {
+        txWrites += 1;
+        if (txWrites === 2) throw new Error('Synthetic transaction write failure');
+        return setValues(values);
+      };
+      return range;
+    };
+    assert.equal(apiTx.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-edit-tx-1'
+    }).ok, false);
+    txSheet.getRange = originalTxGetRange;
+    assert.equal(apiTx.call('tx.update', { tx_id: 'tx_dec_dental', category: 'Shopping & Family' }).ok, true);
+    const retryTx = apiTx.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-edit-tx-1'
+    });
+    assert.equal(retryTx.ok, true);
+    const afterTxEdit = apiTx.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(afterTxEdit.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Shopping & Family');
+    assert.equal(afterTxEdit.transactions.find((t) => t.tx_id === 'tx_dec_util').category, 'Utilities');
+    assert.equal(afterTxEdit.buckets.find((b) => b.category === 'Medical').target, 0);
+    assert.equal(afterTxEdit.buckets.find((b) => b.category === 'Utilities').target, 120);
+  });
+
+  it('suggests a refund category from a meaningful merchant name only', () => {
+    const seed = releaseSeed();
+    seed.Transactions.push(
+      ['tx_dec_cafe_refund', '2026-12-21', '2026-12', 'Sample cafe refund', 12, 'Excluded', 'fold_csv', '2026-12-21|sample cafe refund|1200|1', true, 'needs review: card refund/credit (positive-only sheet; not subtracted from spending)', '2026-12-21T00:00:00.000Z', '2026-12-21T00:00:00.000Z'],
+      ['tx_dec_generic_refund', '2026-12-21', '2026-12', 'Sample store refund', 9, 'Excluded', 'fold_csv', '2026-12-21|sample store refund|900|1', true, 'needs review: card refund/credit (positive-only sheet; not subtracted from spending)', '2026-12-21T00:00:00.000Z', '2026-12-21T00:00:00.000Z']
+    );
+    const api = loadBackend({ seed });
+    const data = api.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_refund_old').suggested_refund_category, 'Shopping & Family');
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_cafe_refund').suggested_refund_category, 'Dining');
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_generic_refund').suggested_refund_category, '');
+  });
+
+  it('protects pre-release hand-edited rows without hiding ambiguous gift cards', () => {
+    const seed = releaseSeed();
+    seed.Transactions.push(
+      ['tx_dec_dental_touched', '2026-12-21', '2026-12', 'Sample dental clinic', 33, 'Shopping & Family', 'fold_csv', '2026-12-21|sample dental clinic|-3300|1', false, '', '2026-12-21T00:00:00.000Z', '2026-12-22T00:00:00.000Z'],
+      ['tx_dec_gift_touched', '2026-12-21', '2026-12', 'Sportsman warehouse gift card', 40, 'Shopping & Family', 'fold_csv', '2026-12-21|sportsman warehouse gift card|-4000|1', false, '', '2026-12-21T00:00:00.000Z', '2026-12-22T00:00:00.000Z'],
+      ['tx_dec_fee_touched', '2026-12-21', '2026-12', 'Sample annual membership fee', 95, 'Bills & Home', 'fold_csv', '2026-12-21|sample annual membership fee|-9500|2', false, '', '2026-12-21T00:00:00.000Z', '2026-12-22T00:00:00.000Z']
+    );
+    const api = loadBackend({ seed });
+    const byId = {};
+    api.call('budget.get', { month: '2026-12' }).data.move_suggestions.forEach((s) => { byId[s.tx_id] = s; });
+    assert.equal(byId.tx_dec_dental_touched, undefined);
+    assert.equal(byId.tx_dec_giftcard.selected, false);
+    assert.equal(byId.tx_dec_gift_touched.selected, false);
+    assert.equal(byId.tx_dec_gift_touched.to_category, 'Gifts & Holidays');
+    assert.equal(byId.tx_dec_fee_touched.selected, false);
+    assert.equal(byId.tx_dec_fee_touched.to_category, 'Subscriptions');
   });
 
   it('keeps sinking fund links when applying unrelated category moves', () => {

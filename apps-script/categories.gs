@@ -54,7 +54,7 @@ var NEW_CATEGORY_MATCHERS_ = [
   { category: 'Insurance', clear: true, pattern: /\b(insurance|geico|state farm|allstate|progressive|usaa insurance|lif ins|life ins|ins paymt|ins payment|ins pymt)\b/i },
   { category: 'Debt', clear: true, pattern: /\b(student loan|student loans|student ln|dept education|dept of education|navient|nelnet|fedloan|loan payment|debt payment|personal loan)\b/i },
   { category: 'Subscriptions', clear: true, pattern: /\b(netflix|spotify|hulu|disney\+|disney plus|youtube premium|youtube tv|youtubetv|icloud|adobe|github|dropbox|domain renewal|subscription|porkbun|grok|xai)\b/i },
-  { category: 'Clothing', clear: true, pattern: /(clothing|shoe store|\bshoes\b|nike|old navy|nordstrom|\bgap\b|foot locker|uniqlo|h&m|ross dress|anthropologie|xero\s*shoes|shopxeroshoes|carters|carter s|macys|macy s|qforquinn|salt and hart)/i },
+  { category: 'Clothing', clear: true, pattern: /\b(clothing|shoe store|shoes|nike|old navy|nordstrom|gap|foot locker|uniqlo|h&m|ross dress|anthropologie|xero\s*shoes|shopxeroshoes|carters|carter'?s|carter s|macys|macy'?s|macy s|qforquinn|salt and hart)\b/i },
   { category: 'Gifts & Holidays', clear: true, pattern: /\b(gift shop|gifts|holiday|christmas|hanukkah|wrapping paper)\b/i }
 ];
 
@@ -270,6 +270,11 @@ function userChoseCategory_(ss, row, edits) {
   return false;
 }
 
+function isAmbiguousMoveMatch_(desc) {
+  var match = matchNewCategory_(desc);
+  return !!(match && !match.clear);
+}
+
 function shouldSkipMoveSuggestion_(ss, row, edits) {
   var source = String(row.source || '').trim().toLowerCase();
   var cat = String(row.category || '').trim();
@@ -280,6 +285,10 @@ function shouldSkipMoveSuggestion_(ss, row, edits) {
   if (isRefundReason_(reason)) return true;
   if (reason === 'sinking_fund' || reason === 'user_excluded') return true;
   if (userChoseCategory_(ss, row, edits)) return true;
+  // Pre-release sheets did not record category edits. A later timestamp is
+  // treated as a possible hand edit, except for ambiguous gift cards and fees
+  // that still need an unchecked review suggestion.
+  if (txWasTouchedAfterImport_(row) && !isAmbiguousMoveMatch_(row.description)) return true;
   if (isNewSpendingCategory_(cat)) return true;
   return false;
 }
@@ -333,7 +342,14 @@ function currentCategoryTarget_(ss, month, category) {
   return 0;
 }
 
-function previewTargetMoves_(ss, month, suggestions, selectedIds) {
+function currentTargetMap_(ss, month) {
+  var budget = handleBudgetGet_(ss, { month: month });
+  var before = {};
+  (budget.buckets || []).forEach(function(b) { before[b.category] = roundCents_(b.target); });
+  return before;
+}
+
+function previewTargetMoves_(ss, month, suggestions, selectedIds, beforeOverride) {
   var selected = {};
   (selectedIds || []).forEach(function(id) { selected[String(id)] = true; });
   var wantFrom = {};
@@ -347,9 +363,7 @@ function previewTargetMoves_(ss, month, suggestions, selectedIds) {
     totalMoved = roundCents_(totalMoved + s.amount);
   }
 
-  var budget = handleBudgetGet_(ss, { month: month });
-  var before = {};
-  (budget.buckets || []).forEach(function(b) { before[b.category] = roundCents_(b.target); });
+  var before = beforeOverride || currentTargetMap_(ss, month);
 
   var after = {};
   Object.keys(before).forEach(function(cat) { after[cat] = before[cat]; });
@@ -412,19 +426,39 @@ function previewTargetMoves_(ss, month, suggestions, selectedIds) {
   };
 }
 
+function parseAppliedMoveRow_(row) {
+  var parsed = {};
+  try { parsed = JSON.parse(String(row.result_json || '{}')); } catch (e) { parsed = { reused: true }; }
+  parsed._row = row._row;
+  parsed.request_id = parsed.request_id || String(row.request_id || '');
+  parsed.month = parsed.month || String(row.month || '');
+  return parsed;
+}
+
 function findAppliedMoveRow_(ss, requestId) {
   var sheet = ss.getSheetByName('AppliedMoves');
   if (!sheet || !requestId) return null;
   var table = readTable_(sheet);
   for (var i = 0; i < table.rows.length; i++) {
     if (String(table.rows[i].request_id || '') === requestId) {
-      var parsed = {};
-      try { parsed = JSON.parse(String(table.rows[i].result_json || '{}')); } catch (e) { parsed = { reused: true }; }
-      parsed._row = table.rows[i]._row;
-      return parsed;
+      return parseAppliedMoveRow_(table.rows[i]);
     }
   }
   return null;
+}
+
+function findPendingMoveForMonth_(ss, month) {
+  var sheet = ss.getSheetByName('AppliedMoves');
+  if (!sheet || !month) return null;
+  var table = readTable_(sheet);
+  var pending = null;
+  for (var i = 0; i < table.rows.length; i++) {
+    var rowMonth = formatSheetMonth_(table.rows[i].month) || String(table.rows[i].month || '');
+    if (rowMonth !== month) continue;
+    var parsed = parseAppliedMoveRow_(table.rows[i]);
+    if (parsed.status === 'pending') pending = parsed;
+  }
+  return pending;
 }
 
 function writeAppliedMove_(ss, requestId, month, result) {
@@ -440,12 +474,19 @@ function writeAppliedMove_(ss, requestId, month, result) {
   else sheet.appendRow(values);
 }
 
-function applyTargetMoves_(ss, month, preview) {
+function applyTargetMoves_(ss, month, preview, beforeTargets) {
   var rows = preview.rows || [];
+  var current = currentTargetMap_(ss, month);
   for (var i = 0; i < rows.length; i++) {
+    var cat = rows[i].category;
+    var before = roundCents_(beforeTargets && beforeTargets[cat] !== undefined ? beforeTargets[cat] : rows[i].before);
+    var after = roundCents_(rows[i].after);
+    var nowTarget = roundCents_(current[cat] || 0);
+    if (nowTarget === after) continue;
+    if (nowTarget !== before) continue;
     handleTargetSave_(ss, {
-      category: rows[i].category,
-      target_amount: rows[i].after,
+      category: cat,
+      target_amount: after,
       scope: 'month',
       month: month
     });
@@ -472,7 +513,12 @@ function handleMovesPreview_(ss, req) {
   };
 }
 
-function applyPlannedMoves_(ss, planned) {
+function txUpdatedAfter_(row, startedAt) {
+  var updated = sheetTimestamp_(row.updated_at);
+  return !!(updated && startedAt && updated > startedAt);
+}
+
+function applyPlannedMoves_(ss, planned, startedAt) {
   var sheet = getTab_(ss, 'Transactions');
   var table = readTable_(sheet);
   var moved = [];
@@ -481,10 +527,13 @@ function applyPlannedMoves_(ss, planned) {
     var found = findTxRow_(table, planned[s].tx_id);
     if (!found) continue;
     if (isExcludedCell_(found.excluded) || isIncomeCategory_(found.category)) continue;
-    if (String(found.category || '') === planned[s].to_category) {
+    var currentCat = String(found.category || '').trim();
+    if (currentCat === planned[s].to_category) {
       moved.push(planned[s].tx_id);
       continue;
     }
+    if (currentCat !== planned[s].from_category) continue;
+    if (txUpdatedAfter_(found, startedAt)) continue;
     var date = formatSheetDate_(found.date);
     var txMonth = formatSheetMonth_(found.month) || date.slice(0, 7);
     writeTransactionRow_(sheet, found._row, [
@@ -506,10 +555,34 @@ function applyPlannedMoves_(ss, planned) {
   return moved;
 }
 
+function plannedMovesNowAtDestination_(ss, planned) {
+  var table = readTable_(getTab_(ss, 'Transactions'));
+  var moved = [];
+  for (var i = 0; i < planned.length; i++) {
+    var found = findTxRow_(table, planned[i].tx_id);
+    if (found && String(found.category || '').trim() === planned[i].to_category) {
+      moved.push(planned[i]);
+    }
+  }
+  return moved;
+}
+
 function finishMovesApply_(ss, journal) {
-  var moved = applyPlannedMoves_(ss, journal.planned_moves || []);
-  if (journal.move_targets && (journal.preview && journal.preview.rows)) {
-    applyTargetMoves_(ss, journal.month, journal.preview);
+  var planned = journal.planned_moves || [];
+  var startedAt = journal.started_at || '';
+  applyPlannedMoves_(ss, planned, startedAt);
+  var movedPlans = plannedMovesNowAtDestination_(ss, planned);
+  var moved = movedPlans.map(function(p) { return p.tx_id; });
+  var preview = journal.preview;
+  if (journal.move_targets) {
+    preview = previewTargetMoves_(
+      ss,
+      journal.month,
+      movedPlans,
+      moved,
+      journal.before_targets || null
+    );
+    applyTargetMoves_(ss, journal.month, preview, journal.before_targets || null);
   }
   var budget = handleBudgetGet_(ss, { month: journal.month });
   var result = {
@@ -517,30 +590,42 @@ function finishMovesApply_(ss, journal) {
     reused: false,
     status: 'complete',
     month: journal.month,
+    request_id: journal.request_id,
+    started_at: startedAt,
     moved_count: moved.length,
     moved_ids: moved,
     move_targets: !!journal.move_targets,
-    preview: journal.preview,
-    planned_moves: journal.planned_moves || [],
+    preview: preview,
+    planned_moves: planned,
+    before_targets: journal.before_targets || null,
     budget: budget
   };
   writeAppliedMove_(ss, journal.request_id, journal.month, result);
   return result;
 }
 
+function resumePendingMovesApply_(ss, pending) {
+  var resumed = finishMovesApply_(ss, pending);
+  resumed.reused = true;
+  return resumed;
+}
+
 function handleMovesApply_(ss, req) {
   var month = normalizeMonth_(req.month);
   if (!month) throw makeError_('VALIDATION', 'month (YYYY-MM) is required');
   var requestId = String(req.request_id || '').trim();
+  if (!requestId) requestId = 'mv-' + Utilities.getUuid();
+
+  var pendingMonth = findPendingMoveForMonth_(ss, month);
+  if (pendingMonth) return resumePendingMovesApply_(ss, pendingMonth);
+
   var prior = findAppliedMoveRow_(ss, requestId);
   if (prior && prior.status === 'complete' && prior.budget) {
     prior.reused = true;
     return prior;
   }
   if (prior && prior.status === 'pending') {
-    var resumed = finishMovesApply_(ss, prior);
-    resumed.reused = true;
-    return resumed;
+    return resumePendingMovesApply_(ss, prior);
   }
 
   var txIds = Array.isArray(req.tx_ids) ? req.tx_ids.map(function(id) { return String(id || '').trim(); }).filter(Boolean) : [];
@@ -554,17 +639,20 @@ function handleMovesApply_(ss, req) {
     if (byId[txIds[i]]) selected.push(byId[txIds[i]]);
   }
 
-  var preview = previewTargetMoves_(ss, month, suggestions, selected.map(function(s) { return s.tx_id; }));
+  var beforeTargets = currentTargetMap_(ss, month);
+  var preview = previewTargetMoves_(ss, month, suggestions, selected.map(function(s) { return s.tx_id; }), beforeTargets);
   var planned = selected.map(function(s) {
-    return { tx_id: s.tx_id, from_category: s.from_category, to_category: s.to_category };
+    return { tx_id: s.tx_id, from_category: s.from_category, to_category: s.to_category, amount: s.amount };
   });
   var journal = {
     request_id: requestId,
     status: 'pending',
     month: month,
+    started_at: nowIso_(),
     move_targets: moveTargets,
     preview: preview,
-    planned_moves: planned
+    planned_moves: planned,
+    before_targets: beforeTargets
   };
   writeAppliedMove_(ss, requestId, month, journal);
   return finishMovesApply_(ss, journal);
@@ -629,13 +717,22 @@ function canMarkRefundRow_(row) {
   return false;
 }
 
+var MERCHANT_STOPWORDS_ = {
+  sample: true, the: true, and: true, inc: true, llc: true, corp: true, company: true,
+  store: true, shop: true, market: true, online: true, purchase: true, payment: true,
+  deposit: true, check: true, card: true, debit: true, visa: true, thank: true,
+  from: true, with: true, this: true, that: true, pos: true, www: true, com: true
+};
+
 function merchantTokens_(desc) {
   return normalizeMerchantText_(desc)
     .replace(/\b(refund|reversal|credit|return|returned|purchase|merchandise)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .split(' ')
-    .filter(function(tok) { return tok.length >= 3; });
+    .filter(function(tok) {
+      return tok.length >= 3 && !MERCHANT_STOPWORDS_[tok] && !/^\d+$/.test(tok);
+    });
 }
 
 function suggestedRefundCategory_(ss, row) {

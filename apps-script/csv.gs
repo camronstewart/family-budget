@@ -36,7 +36,7 @@ var FALLBACK_CATEGORY_RULES_ = [
   { pattern: 'Insurance|Lif Ins|Life Ins|Ins Paymt', category: 'Insurance' },
   { pattern: 'Student Loan|Student Ln|Dept Education|Loan Payment', category: 'Debt' },
   { pattern: 'Netflix|Spotify|Hulu|Subscription|YouTubeTV|Porkbun|Grok', category: 'Subscriptions' },
-  { pattern: 'Clothing|Shoe Store|Nike|Old Navy|Anthropologie|XeroShoes|Carters|Macys', category: 'Clothing' },
+  { pattern: '\\b(Clothing|Shoe Store|Nike|Old Navy|Anthropologie|XeroShoes|Carters|Macys)\\b', category: 'Clothing' },
   { pattern: 'Gift Shop|Holiday|Christmas Gift', category: 'Gifts & Holidays' },
   { pattern: 'Amazon|Target|Store', category: 'Shopping & Family' },
   { pattern: 'Hotel|Airline|Flight|Cinema|Movie|Park|Zoo', category: 'Fun & Trips' },
@@ -282,7 +282,7 @@ function builtinNewCategoryRules_() {
     { pattern: 'Insurance|Lif Ins|Life Ins|Ins Paymt|Ins Payment', category: 'Insurance' },
     { pattern: 'Student Loan|Student Ln|Dept Education|Loan Payment|Debt Payment', category: 'Debt' },
     { pattern: 'Netflix|Spotify|Hulu|Disney|Subscription|Domain|YouTubeTV|YouTube TV|Porkbun|Grok|XAI', category: 'Subscriptions' },
-    { pattern: 'Clothing|Shoe Store|Nike|Old Navy|Nordstrom|Anthropologie|XeroShoes|SHOPXEROSHOES|Carters|Macys|QforQuinn|Salt and Hart', category: 'Clothing' },
+    { pattern: '\\b(Clothing|Shoe Store|Nike|Old Navy|Nordstrom|Anthropologie|XeroShoes|SHOPXEROSHOES|Carters|Macys|QforQuinn|Salt and Hart)\\b', category: 'Clothing' },
     { pattern: 'Gift Shop|Holiday Gift|Christmas Gift|Gifts', category: 'Gifts & Holidays' }
   ];
 }
