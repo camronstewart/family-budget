@@ -228,7 +228,12 @@
       <div class="field" id="tx-fund-field">
         <span class="field-label">Or transfer to a sinking fund</span>
         <div id="tx-fund-pills" class="pill-grid" role="radiogroup" aria-label="Sinking fund transfer"></div>
-        <p id="tx-fund-help" class="assign-help">A transfer to a fund adds the amount to that fund and takes it from this transaction's month. Matching deposits or the other side of the same transfer are linked instead of counted twice.</p>
+        <p id="tx-fund-help" class="assign-help">A transfer to a fund adds the amount to that fund and takes it from this transaction's month. If this may already be counted, you choose whether to link it or count it separately.</p>
+        <div id="tx-match-choice" class="match-choice" hidden>
+          <p id="tx-match-message" class="assign-help" role="status"></p>
+          <button id="btn-match-link" class="action-btn action-secondary full-width" type="button">Same transfer · already counted</button>
+          <button id="btn-match-separate" class="action-btn action-primary full-width" type="button">Different transfer · count separately</button>
+        </div>
         <button id="btn-undo-fund-tx" class="tool-btn" type="button" hidden>Undo sinking fund transfer</button>
       </div>
 

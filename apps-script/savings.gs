@@ -330,24 +330,63 @@ function daysBetween_(a, b) {
   return Math.abs(da - db) / 86400000;
 }
 
-function findOppositeTransfer_(ss, tx, fundId) {
-  var direction = txDirectionFromKey_(tx.dedupe_key);
-  if (!direction) return null;
-  var want = direction === 'out' ? 'in' : 'out';
+function sameAmount_(a, b) {
+  return Math.round(roundCents_(a) * 100) === Math.round(roundCents_(b) * 100);
+}
+
+function listMatchCandidates_(ss, txRow, fundId) {
+  var amount = roundCents_(txRow.amount);
+  var direction = txDirectionFromKey_(txRow.dedupe_key);
+  var candidates = [];
+  var moves = readFundMovesV2_(ss);
+  for (var i = 0; i < moves.length; i++) {
+    var mv = moves[i];
+    if (mv.fund_id !== fundId || mv.status !== 'pending' || !(mv.amount > 0)) continue;
+    if (!sameAmount_(mv.amount, amount)) continue;
+    candidates.push({
+      kind: 'pending',
+      move_id: mv.id,
+      amount: Math.abs(mv.amount),
+      label: 'Manual deposit of ' + formatMoneyPlain_(Math.abs(mv.amount)) + ' already counted'
+    });
+  }
+
   var table = readTable_(getTab_(ss, 'Transactions'));
   var links = readFundTxLinks_(ss);
-  var amount = roundCents_(tx.amount);
-  var date = formatSheetDate_(tx.date);
-  for (var i = 0; i < table.rows.length; i++) {
-    var row = table.rows[i];
-    var otherId = String(row.tx_id || '');
-    if (!otherId || otherId === String(tx.tx_id)) continue;
-    if (Math.round(roundCents_(row.amount) * 100) !== Math.round(amount * 100)) continue;
-    if (txDirectionFromKey_(row.dedupe_key) !== want) continue;
-    if (daysBetween_(date, formatSheetDate_(row.date)) > 5) continue;
-    var link = findFundTxLink_(links, otherId);
-    if (link && link.fund_id === fundId) {
-      return { row: row, link: link };
+  var txById = {};
+  for (var t = 0; t < table.rows.length; t++) txById[String(table.rows[t].tx_id || '')] = table.rows[t];
+
+  for (var l = 0; l < links.length; l++) {
+    var link = links[l];
+    if (link.fund_id !== fundId || link.tx_id === String(txRow.tx_id)) continue;
+    if (link.pair_tx_id) continue;
+    var other = txById[link.tx_id];
+    if (!other || !sameAmount_(other.amount, amount)) continue;
+    var otherDir = txDirectionFromKey_(other.dedupe_key);
+    var opposite = direction && otherDir && direction !== otherDir;
+    var unknown = !direction || !otherDir;
+    if (!opposite && !unknown) continue;
+    candidates.push({
+      kind: 'transfer',
+      tx_id: link.tx_id,
+      move_id: link.move_id,
+      amount: roundCents_(other.amount),
+      description: String(other.description || ''),
+      date: formatSheetDate_(other.date),
+      label: (unknown ? 'Possible same transfer' : 'Other side of a transfer') + ': ' + String(other.description || link.tx_id)
+    });
+  }
+  return candidates;
+}
+
+function findOppositeTransfer_(ss, tx, fundId) {
+  var candidates = listMatchCandidates_(ss, tx, fundId);
+  for (var i = 0; i < candidates.length; i++) {
+    if (candidates[i].kind === 'transfer') {
+      var table = readTable_(getTab_(ss, 'Transactions'));
+      var row = findTxRow_(table, candidates[i].tx_id);
+      var link = findFundTxLink_(readFundTxLinks_(ss), candidates[i].tx_id);
+      if (row && link) return { row: row, link: link };
     }
   }
   return null;
@@ -406,7 +445,17 @@ function reverseAppliedFundLink_(ss, link) {
   }
 }
 
-function applyFundCategorization_(ss, txRow, fundId) {
+function previewFundMatch_(ss, txRow, fundId) {
+  var candidates = listMatchCandidates_(ss, txRow, fundId);
+  if (!candidates.length) return { needs_match_choice: false, candidates: [] };
+  return {
+    needs_match_choice: true,
+    candidates: candidates,
+    message: 'This ' + formatMoneyPlain_(txRow.amount) + ' may already be counted. Link it to the existing deposit or transfer, or count it separately.'
+  };
+}
+
+function applyFundCategorization_(ss, txRow, fundId, choice) {
   var fund = findFund_(readSinkingFunds_(ss), fundId);
   if (!fund) throw makeError_('NOT_FOUND', 'Sinking fund not found: ' + fundId);
   if (isIncomeCategory_(txRow.category)) {
@@ -427,31 +476,55 @@ function applyFundCategorization_(ss, txRow, fundId) {
     previous_reason: String(txRow.exclude_reason || '')
   };
 
-  var pending = findPendingDeposit_(ss, fundId, amount);
-  var opposite = findOppositeTransfer_(ss, txRow, fundId);
+  var action = choice && choice.action ? String(choice.action) : '';
+  var candidates = listMatchCandidates_(ss, txRow, fundId);
+  if (candidates.length && action !== 'link' && action !== 'separate') {
+    return previewFundMatch_(ss, txRow, fundId);
+  }
+
   var applied = true;
   var role = 'primary';
   var pairTxId = '';
   var moveId = '';
 
-  if (pending) {
-    applied = false;
-    role = 'pending_match';
-    moveId = pending.id;
-    markMovePosted_(ss, pending, String(txRow.tx_id), '');
-  } else if (opposite && opposite.link) {
-    applied = false;
-    role = 'pair';
-    pairTxId = String(opposite.row.tx_id);
-    moveId = opposite.link.move_id;
-    opposite.link.pair_tx_id = String(txRow.tx_id);
-    writeFundTxLink_(ss, opposite.link);
-    var moves = readFundMovesV2_(ss);
-    for (var m = 0; m < moves.length; m++) {
-      if (moves[m].id === moveId) {
-        moves[m].pair_tx_id = String(txRow.tx_id);
-        if (moves[m].status === 'pending') moves[m].status = 'posted';
-        writeFundMoveRow_(ss, moves[m]);
+  if (action === 'link') {
+    var pending = null;
+    var pairCandidate = null;
+    for (var c = 0; c < candidates.length; c++) {
+      if (choice.move_id && candidates[c].move_id === choice.move_id && candidates[c].kind === 'pending') pending = candidates[c];
+      if (choice.tx_id && candidates[c].tx_id === choice.tx_id) pairCandidate = candidates[c];
+    }
+    if (!pending && !pairCandidate) {
+      if (candidates[0].kind === 'pending') pending = candidates[0];
+      else pairCandidate = candidates[0];
+    }
+    if (pending) {
+      var movesPending = readFundMovesV2_(ss);
+      var pendingMove = null;
+      for (var p = 0; p < movesPending.length; p++) {
+        if (movesPending[p].id === pending.move_id) pendingMove = movesPending[p];
+      }
+      if (!pendingMove) throw makeError_('NOT_FOUND', 'Pending deposit not found');
+      applied = false;
+      role = 'pending_match';
+      moveId = pendingMove.id;
+      markMovePosted_(ss, pendingMove, String(txRow.tx_id), '');
+    } else if (pairCandidate) {
+      var pairLink = findFundTxLink_(readFundTxLinks_(ss), pairCandidate.tx_id);
+      if (!pairLink) throw makeError_('NOT_FOUND', 'Matching transfer not found');
+      applied = false;
+      role = 'pair';
+      pairTxId = pairCandidate.tx_id;
+      moveId = pairLink.move_id;
+      pairLink.pair_tx_id = String(txRow.tx_id);
+      writeFundTxLink_(ss, pairLink);
+      var moves = readFundMovesV2_(ss);
+      for (var m = 0; m < moves.length; m++) {
+        if (moves[m].id === moveId) {
+          moves[m].pair_tx_id = String(txRow.tx_id);
+          if (moves[m].status === 'pending') moves[m].status = 'posted';
+          writeFundMoveRow_(ss, moves[m]);
+        }
       }
     }
   } else {
@@ -486,6 +559,7 @@ function applyFundCategorization_(ss, txRow, fundId) {
 function undoFundCategorization_(ss, txId, restoreTx) {
   var link = findFundTxLink_(readFundTxLinks_(ss), txId);
   if (!link) return null;
+  var pairId = link.pair_tx_id;
   if (link.applied) reverseAppliedFundLink_(ss, link);
   if (link.role === 'pending_match' && link.move_id) {
     var moves = readFundMovesV2_(ss);
@@ -497,11 +571,15 @@ function undoFundCategorization_(ss, txId, restoreTx) {
       }
     }
   }
-  if (link.pair_tx_id) {
-    var pair = findFundTxLink_(readFundTxLinks_(ss), link.pair_tx_id);
+  if (pairId) {
+    var pair = findFundTxLink_(readFundTxLinks_(ss), pairId);
     if (pair && pair.pair_tx_id === txId) {
-      pair.pair_tx_id = '';
-      writeFundTxLink_(ss, pair);
+      if (link.applied) {
+        restoreLinkedTransaction_(ss, pairId);
+      } else {
+        pair.pair_tx_id = '';
+        writeFundTxLink_(ss, pair);
+      }
     }
   }
   if (restoreTx !== false) restoreLinkedTransaction_(ss, txId);
@@ -545,36 +623,8 @@ function overlayFundLinksOnTransactions_(ss) {
 }
 
 function autoMatchPendingTransfers_(ss) {
-  var moves = readFundMovesV2_(ss);
-  var pending = [];
-  for (var i = 0; i < moves.length; i++) {
-    if (moves[i].status === 'pending' && moves[i].amount > 0) pending.push(moves[i]);
-  }
-  if (!pending.length) return;
-  var table = readTable_(getTab_(ss, 'Transactions'));
-  var links = readFundTxLinks_(ss);
-  var linked = {};
-  for (var l = 0; l < links.length; l++) linked[links[l].tx_id] = true;
-
-  for (var p = 0; p < pending.length; p++) {
-    var mv = pending[p];
-    var createdDate = String(mv.created_at || '').slice(0, 10);
-    for (var t = 0; t < table.rows.length; t++) {
-      var row = table.rows[t];
-      var txId = String(row.tx_id || '');
-      if (!txId || linked[txId]) continue;
-      if (Math.round(roundCents_(row.amount) * 100) !== Math.round(Math.abs(mv.amount) * 100)) continue;
-      var reason = String(row.exclude_reason || '');
-      var excluded = isExcludedCell_(row.excluded);
-      var looksLikeTransfer = excluded && (reason === 'internal_transfer' || reason === 'savings_investment' || reason === 'internal_transfer');
-      if (!looksLikeTransfer) continue;
-      var txDate = formatSheetDate_(row.date);
-      if (createdDate && txDate && txDate < createdDate) continue;
-      applyFundCategorization_(ss, row, mv.fund_id);
-      linked[txId] = true;
-      break;
-    }
-  }
+  // The household categorizes transfers. Do not attach a pending deposit
+  // to a bank row just because the amount is equal.
 }
 
 function accountSnapshot_(ss, accountId, funds, balances, minimums) {
@@ -602,8 +652,9 @@ function accountSnapshot_(ss, accountId, funds, balances, minimums) {
       goal_amount: funds[i].goal_amount
     });
   }
-  var unassigned = available === null ? null : roundCents_(available - allocated);
-  var over = available !== null && allocated - available > 0.001;
+  var settledAllocated = roundCents_(allocated - pendingTotal);
+  var unassigned = available === null ? null : roundCents_(available - settledAllocated);
+  var over = available !== null && settledAllocated - available > 0.001;
   return {
     account_id: accountId,
     name: catalog.name,
@@ -615,7 +666,7 @@ function accountSnapshot_(ss, accountId, funds, balances, minimums) {
     allocated: allocated,
     unassigned: unassigned,
     over_allocated: over,
-    over_amount: over ? roundCents_(allocated - available) : 0,
+    over_amount: over ? roundCents_(settledAllocated - available) : 0,
     pending_total: pendingTotal,
     funds: linked
   };
@@ -634,8 +685,6 @@ function buildSavingsPayload_(ss) {
 }
 
 function attachSavingsToBudget_(ss, payload) {
-  overlayFundLinksOnTransactions_(ss);
-  autoMatchPendingTransfers_(ss);
   overlayFundLinksOnTransactions_(ss);
 
   var funds = readSinkingFunds_(ss).map(function(f) {

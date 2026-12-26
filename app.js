@@ -32,7 +32,8 @@
     view: 'month',
     savingsAccountId: 'm1_hysa',
     fundAccountId: '',
-    txSelectedFundId: ''
+    txSelectedFundId: '',
+    pendingFundMatch: null
   };
 
   const SAVINGS_ACCOUNTS = [
@@ -561,6 +562,8 @@
     $('tx-category-pills').parentElement.hidden = income;
     $('tx-fund-field').hidden = income;
     state.txSelectedFundId = tx.fund_id || '';
+    state.pendingFundMatch = null;
+    $('tx-match-choice').hidden = true;
     $('btn-undo-fund-tx').hidden = !tx.fund_id;
 
     const buckets = spendingBuckets((state.data && state.data.buckets) || []);
@@ -796,15 +799,45 @@
     });
   }
 
+  function showMatchChoice(tx, fundId, res) {
+    state.pendingFundMatch = { tx: tx, fundId: fundId, candidates: res.candidates || [] };
+    $('tx-match-choice').hidden = false;
+    $('tx-match-message').textContent = res.message || 'This amount may already be counted.';
+  }
+
+  async function finishTxFund(tx, fundId, extra) {
+    const payload = Object.assign({ tx_id: tx.tx_id, fund_id: fundId }, extra || {});
+    const res = await api('tx.update', payload);
+    if (res && res.needs_match_choice) {
+      showMatchChoice(tx, fundId, res);
+      return;
+    }
+    $('sheet-tx').close();
+    const fund = ((state.data && state.data.sinking_funds) || []).find((f) => f.id === fundId);
+    showToast(res && res.fund_matched
+      ? 'Linked to ' + ((fund && fund.name) || 'sinking fund') + ' · already counted'
+      : 'Moved ' + formatMoney(tx.amount, true) + ' to ' + ((fund && fund.name) || 'sinking fund'));
+    await loadBudget();
+  }
+
   async function applyTxFund(tx, fundId) {
     try {
-      const res = await api('tx.update', { tx_id: tx.tx_id, fund_id: fundId });
-      $('sheet-tx').close();
-      const fund = ((state.data && state.data.sinking_funds) || []).find((f) => f.id === fundId);
-      showToast(res && res.fund_matched
-        ? 'Linked to ' + ((fund && fund.name) || 'sinking fund') + ' · already counted'
-        : 'Moved ' + formatMoney(tx.amount, true) + ' to ' + ((fund && fund.name) || 'sinking fund'));
-      await loadBudget();
+      await finishTxFund(tx, fundId);
+    } catch (err) {
+      showToast(err.message || 'Could not move this transfer');
+    }
+  }
+
+  async function resolveMatchChoice(action) {
+    const pending = state.pendingFundMatch;
+    if (!pending) return;
+    const candidate = (pending.candidates || [])[0] || {};
+    try {
+      await finishTxFund(pending.tx, pending.fundId, {
+        match_action: action,
+        match_move_id: candidate.move_id || '',
+        match_tx_id: candidate.tx_id || ''
+      });
     } catch (err) {
       showToast(err.message || 'Could not move this transfer');
     }
@@ -1075,8 +1108,12 @@
     const quick = $('fund-adjust-quick');
     quick.innerHTML = '';
     const opts = [];
-    if (isDeposit && Number(fund.monthly_target) > 0) opts.push(Number(fund.monthly_target));
-    (fund.account_name ? [50, 100, 250] : [25, 50, 100]).forEach((n) => { if (!opts.includes(n)) opts.push(n); });
+    if (fund.account_name && isDeposit) {
+      [50, 100, 250].forEach((n) => opts.push(n));
+    } else {
+      if (isDeposit && Number(fund.monthly_target) > 0) opts.push(Number(fund.monthly_target));
+      [25, 50, 100].forEach((n) => { if (!opts.includes(n)) opts.push(n); });
+    }
     if (!isDeposit && Number(fund.saved_amount) > 0) opts.push(Number(fund.saved_amount));
     opts.slice(0, 4).forEach((n, i) => {
       const b = document.createElement('button');
@@ -1125,7 +1162,9 @@
       $('sheet-fund-adjust').close();
       const newSaved = res && res.fund ? res.fund.saved_amount : null;
       let toast = '';
-      if (kind === 'deposit') toast = 'Deposited ' + formatMoney(amount, true) + ' to ' + fund.name + ' from ' + monthLabel;
+      if (kind === 'deposit') toast = fund.account_name
+        ? 'Deposited ' + formatMoney(amount, true) + ' to ' + fund.name + ' · pending transfer'
+        : 'Deposited ' + formatMoney(amount, true) + ' to ' + fund.name + ' from ' + monthLabel;
       else if (kind === 'return') toast = 'Returned ' + formatMoney(amount, true) + ' from ' + fund.name + ' to ' + monthLabel;
       else toast = 'Spent ' + formatMoney(amount, true) + ' from ' + fund.name;
       if (newSaved !== null) toast += ' · ' + formatMoney(newSaved) + ' saved';
@@ -1889,9 +1928,10 @@
       head.className = 'savings-account-head';
       head.innerHTML = '<span class="savings-account-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span>';
       const titles = document.createElement('div');
-      titles.innerHTML = '<div class="savings-account-name"></div><div class="savings-account-meta"></div>';
-      titles.firstChild.textContent = account.name;
-      titles.lastChild.textContent = account.balance_missing ? 'No balance from bank sync yet' : ('Actual balance from bank sync · ' + formatUpdated(account.last_updated));
+      titles.innerHTML = '<div class="savings-account-name"></div><div class="savings-account-meta"></div><div class="savings-account-updated"></div>';
+      titles.children[0].textContent = account.name;
+      titles.children[1].textContent = account.balance_missing ? 'No balance from bank sync yet' : 'Actual balance from bank sync';
+      titles.children[2].textContent = account.balance_missing ? '' : formatUpdated(account.last_updated);
       head.appendChild(titles);
       card.appendChild(head);
 
@@ -1907,7 +1947,7 @@
       const minLine = document.createElement('div');
       minLine.className = 'savings-line';
       minLine.innerHTML = '<span>Minimum balance, kept aside</span><strong class="tabular"></strong>';
-      minLine.lastChild.textContent = '~' + formatMoney(account.minimum_balance);
+      minLine.lastChild.textContent = '-' + formatMoney(account.minimum_balance);
       const avail = document.createElement('div');
       avail.className = 'savings-line';
       avail.innerHTML = '<span>Available for sinking funds</span><strong class="tabular"></strong>';
@@ -2058,7 +2098,7 @@
     funds.forEach((f, i) => {
       const row = document.createElement('label');
       row.className = 'setup-fund-row';
-      row.innerHTML = '<span class="fund-icon"></span><span class="color-dot"></span><span class="fund-name"></span><span class="amount-input-wrap setup-fund-input"><span class="amount-prefix">$</span><input class="text-input tabular" inputmode="decimal" /></span>';
+      row.innerHTML = '<span class="fund-icon"></span><span class="color-dot"></span><span class="fund-name"></span><span class="setup-fund-input"><span class="amount-prefix">$</span><input class="setup-amount-input tabular" inputmode="decimal" /></span>';
       row.querySelector('.fund-icon').innerHTML = fundIcon(f.icon);
       row.querySelector('.color-dot').style.background = FUND_BAR_COLORS[i % FUND_BAR_COLORS.length];
       row.querySelector('.fund-name').textContent = f.name;
@@ -2181,6 +2221,8 @@
     $('btn-save-allocations').addEventListener('click', saveAllocations);
     $('setup-minimum').addEventListener('input', updateSetupMath);
     $('btn-undo-fund-tx').addEventListener('click', undoTxFund);
+    $('btn-match-link').addEventListener('click', () => resolveMatchChoice('link'));
+    $('btn-match-separate').addEventListener('click', () => resolveMatchChoice('separate'));
     $('btn-add-fund').addEventListener('click', () => openFundSheet(null));
     $('form-fund').addEventListener('submit', submitFundForm);
     $('btn-delete-fund').addEventListener('click', handleDeleteFund);

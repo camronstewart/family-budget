@@ -136,36 +136,105 @@ describe('savings account linking for sinking funds', () => {
     assert.equal(tx.direction, 'out');
   });
 
-  it('matches the incoming side instead of deducting twice', () => {
+  it('asks before linking the incoming side and does not deduct twice', () => {
     api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
     const mid = monthSummary(api, '2026-12');
-    const paired = api.call('tx.update', { tx_id: 'tx_dec_save_in', fund_id: 'fund_trips' });
-    assert.equal(paired.ok, true);
+    const preview = api.call('tx.update', { tx_id: 'tx_dec_save_in', fund_id: 'fund_trips' });
+    assert.equal(preview.ok, true);
+    assert.equal(preview.data.needs_match_choice, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+    const paired = api.call('tx.update', {
+      tx_id: 'tx_dec_save_in',
+      fund_id: 'fund_trips',
+      match_action: 'link',
+      match_tx_id: 'tx_dec_save_out'
+    });
     assert.equal(paired.data.fund_matched, true);
     assert.equal(fund(api, 'fund_trips').saved_amount, 250);
     assert.equal(monthSummary(api, '2026-12').left_to_spend, mid.left_to_spend);
   });
 
-  it('matches a categorized transfer to a manual pending deposit', () => {
+  it('does not auto-match a pending deposit to an unrelated same-amount transfer', () => {
     api.call('fund.link', { id: 'fund_trips', account_id: 'm1_hysa' });
     api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'deposit' });
-    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+    const seedRow = api.ss.getSheetByName('Transactions');
+    seedRow.appendRow(['tx_unrelated_250', '2026-12-26', '2026-12', 'Sample unrelated internal transfer', 250, 'Excluded', 'plaid', '2026-12-26|sample unrelated internal transfer|-25000|1', true, 'internal_transfer', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z']);
+    const afterGet = api.call('budget.get', { month: '2026-12' }).data;
+    const unrelated = afterGet.transactions.find((t) => t.tx_id === 'tx_unrelated_250');
+    assert.equal(unrelated.fund_id, '');
     assert.equal(fund(api, 'fund_trips').pending_amount, 250);
-    const beforeMatch = monthSummary(api, '2026-12');
-    const matched = api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
-    assert.equal(matched.data.fund_matched, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+
+    const preview = api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    assert.equal(preview.data.needs_match_choice, true);
+    const linked = api.call('tx.update', {
+      tx_id: 'tx_dec_save_out',
+      fund_id: 'fund_trips',
+      match_action: 'link',
+      match_move_id: preview.data.candidates[0].move_id
+    });
+    assert.equal(linked.data.fund_matched, true);
     assert.equal(fund(api, 'fund_trips').saved_amount, 250);
     assert.equal(fund(api, 'fund_trips').pending_amount, 0);
-    assert.equal(monthSummary(api, '2026-12').left_to_spend, beforeMatch.left_to_spend);
+  });
+
+  it('asks when direction is unknown and a same-amount fund transfer already exists', () => {
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    api.ss.getSheetByName('Transactions').appendRow(['tx_unknown_dir', '2026-12-21', '2026-12', 'Sample unknown direction transfer', 250, 'Excluded', 'manual', '', true, 'savings_investment', '2026-12-21T00:00:00.000Z', '2026-12-21T00:00:00.000Z']);
+    const preview = api.call('tx.update', { tx_id: 'tx_unknown_dir', fund_id: 'fund_trips' });
+    assert.equal(preview.data.needs_match_choice, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+    const separate = api.call('tx.update', { tx_id: 'tx_unknown_dir', fund_id: 'fund_trips', match_action: 'separate' });
+    assert.equal(separate.data.fund_matched, false);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 500);
+  });
+
+  it('lets the user count an opposite same-amount transfer separately', () => {
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    const preview = api.call('tx.update', { tx_id: 'tx_dec_save_in', fund_id: 'fund_trips' });
+    assert.equal(preview.data.needs_match_choice, true);
+    api.call('tx.update', { tx_id: 'tx_dec_save_in', fund_id: 'fund_trips', match_action: 'separate' });
+    assert.equal(fund(api, 'fund_trips').saved_amount, 500);
   });
 
   it('undoes a fund categorization and restores the month', () => {
     const before = monthSummary(api, '2026-12');
     api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
-    const undone = api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: '', category: 'Excluded', excluded: true, exclude_reason: 'savings_investment' });
+    const undone = api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: '' });
     assert.equal(undone.ok, true);
     assert.equal(fund(api, 'fund_trips').saved_amount, 0);
     assert.equal(monthSummary(api, '2026-12').left_to_spend, before.left_to_spend);
+    const tx = api.call('budget.get', { month: '2026-12' }).data.transactions.find((t) => t.tx_id === 'tx_dec_save_out');
+    assert.equal(tx.category, 'Excluded');
+    assert.equal(tx.excluded, true);
+    assert.equal(tx.fund_id, '');
+  });
+
+  it('undoing the counted side also restores the paired side', () => {
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    api.call('tx.update', { tx_id: 'tx_dec_save_in', fund_id: 'fund_trips', match_action: 'link', match_tx_id: 'tx_dec_save_out' });
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: '' });
+    const data = api.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(fund(api, 'fund_trips').saved_amount, 0);
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_save_out').fund_id, '');
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_save_in').fund_id, '');
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_save_out').category, 'Excluded');
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_save_in').category, 'Excluded');
+  });
+
+  it('does not warn that pending deposits over-allocate before the bank balance rises', () => {
+    api.call('savings.allocate', {
+      account_id: 'm1_hysa',
+      allocations: [
+        { fund_id: 'fund_trips', amount: 3000 },
+        { fund_id: 'fund_car', amount: 2000 },
+        { fund_id: 'fund_gifts', amount: 2000 }
+      ]
+    });
+    api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'deposit' });
+    const m1 = account(api, 'm1_hysa');
+    assert.equal(m1.pending_total, 250);
+    assert.equal(m1.over_allocated, false);
   });
 
   it('leaves credit card payments excluded until the user categorizes them', () => {

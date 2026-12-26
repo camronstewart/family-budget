@@ -302,6 +302,22 @@ test('excluded transfer can be categorized to a sinking fund and undone', async 
   await expect(page.locator('#hero-spent-line')).toContainText('Savings $0');
 });
 
+test('categorizing a transfer asks before linking a pending deposit', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await page.getByRole('button', { name: 'Deposit to Family Trips' }).click();
+  await page.fill('#fund-adjust-amount', '250');
+  await page.click('#btn-save-fund-adjust');
+  await expect(page.locator('#funds-list')).toContainText('$250.00 pending');
+  await page.click('#btn-review-excluded');
+  await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
+  await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Family Trips' }).click();
+  await expect(page.locator('#tx-match-choice')).toBeVisible();
+  await page.click('#btn-match-link');
+  await expect(page.locator('#funds-list')).not.toContainText('$250.00 pending');
+  await expect(page.locator('#hero-spent-line')).toContainText('Savings $250');
+});
+
 test('failed load shows retry', async ({ page, request }) => {
   await request.post('/test/fail-next', { data: { action: 'budget.get' } });
   await page.addInitScript(() => {

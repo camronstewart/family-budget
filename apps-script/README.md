@@ -67,6 +67,6 @@ Rules for the daily sync:
 - `fund.save` / `fund.link` may include `account_id`: `m1_hysa`, `schwab_family`, or `navy_federal`
 - `savings.account.save` `{ account_id, minimum_balance }`
 - `savings.allocate` `{ account_id, minimum_balance?, allocations: [{ fund_id, amount }] }` — assigns money already in savings and does not change the month
-- `tx.update` `{ tx_id, fund_id }` categorizes a transaction as a transfer to that sinking fund. Send `fund_id: ""` to undo.
+- `tx.update` `{ tx_id, fund_id }` categorizes a transaction as a transfer to that sinking fund. Send `fund_id: ""` to undo. If the amount may already be counted, the response asks the user to send `match_action: "link"` or `"separate"`.
 
-Available to spend = budgeted income − savings − spent. Savings includes extra savings plus this month's sinking-fund deposits, sweeps, saved-amount changes, and categorized transfers. Assigning money already in savings does not change Available to spend. A linked monthly deposit stays pending until a matching bank transaction is linked.
+Available to spend = budgeted income − savings − spent. Savings includes extra savings plus this month's sinking-fund deposits, sweeps, saved-amount changes, and categorized transfers. Assigning money already in savings does not change Available to spend. A linked monthly deposit stays pending until the household categorizes the bank transfer and confirms it is the same money.

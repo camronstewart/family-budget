@@ -85,8 +85,6 @@ function handleBudgetGet_(ss, req) {
   monthSet[month] = true;
 
   overlayFundLinksOnTransactions_(ss);
-  autoMatchPendingTransfers_(ss);
-  overlayFundLinksOnTransactions_(ss);
   txTable = readTable_(getTab_(ss, 'Transactions'));
 
   var monthTxs = [];
@@ -305,6 +303,17 @@ function handleTxUpdate_(ss, req) {
   if (requestedFundId) {
     var linkedFund = findFund_(readSinkingFunds_(ss), requestedFundId);
     if (!linkedFund) throw makeError_('NOT_FOUND', 'Sinking fund not found: ' + requestedFundId);
+    if (!req.match_action) {
+      var preview = previewFundMatch_(ss, found, requestedFundId);
+      if (preview.needs_match_choice) {
+        return {
+          needs_match_choice: true,
+          message: preview.message,
+          candidates: preview.candidates,
+          transaction: txRowToPublic_(found)
+        };
+      }
+    }
     category = linkedFund.name;
     excluded = true;
     excludeReason = 'sinking_fund';
@@ -312,8 +321,7 @@ function handleTxUpdate_(ss, req) {
     var previousLink = existingLink;
     undoFundCategorization_(ss, txId, false);
     if (req.category === undefined) {
-      category = previousLink.previous_category || 'Giving & Misc';
-      if (!category || String(category).toLowerCase() === 'excluded') category = 'Giving & Misc';
+      category = previousLink.previous_category || String(found.category || 'Giving & Misc');
     }
     if (req.excluded === undefined) {
       excluded = previousLink.previous_excluded;
@@ -365,7 +373,12 @@ function handleTxUpdate_(ss, req) {
       excluded: wasExcluded,
       exclude_reason: String(found.exclude_reason || ''),
       dedupe_key: String(found.dedupe_key || '')
-    }, requestedFundId);
+    }, requestedFundId, {
+      action: req.match_action,
+      move_id: req.match_move_id,
+      tx_id: req.match_tx_id
+    });
+    if (applied && applied.needs_match_choice) return applied;
     result.fund_categorized = true;
     result.fund_matched = !!applied.matched;
     result.fund_id = requestedFundId;
