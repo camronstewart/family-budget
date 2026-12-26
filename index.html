@@ -323,6 +323,11 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
+      <div id="fund-adjust-modes" class="segmented" role="radiogroup" aria-label="Spend or return" hidden>
+        <button type="button" class="seg-btn is-active" data-fund-mode="spend" role="radio" aria-checked="true">Spend</button>
+        <button type="button" class="seg-btn" data-fund-mode="return" role="radio" aria-checked="false">Return to budget</button>
+      </div>
+      <p id="fund-adjust-source" class="assign-help"></p>
       <div class="field">
         <label for="fund-adjust-amount" class="field-label">Amount</label>
         <div class="amount-input-wrap">
@@ -331,6 +336,7 @@
         </div>
         <div id="fund-adjust-quick" class="quick-amounts" aria-label="Quick amounts"></div>
       </div>
+      <p id="fund-adjust-preview" class="assign-help tabular" role="status"></p>
       <p id="fund-adjust-error" class="inline-error" role="alert" hidden></p>
       <div class="sheet-footer">
         <button id="btn-save-fund-adjust" type="submit" class="action-btn action-primary full-width">Save deposit</button>
@@ -361,6 +367,7 @@
           <input id="fund-saved" type="text" inputmode="decimal" class="text-input tabular" placeholder="0" autocomplete="off" />
         </div>
       </div>
+      <p id="fund-saved-help" class="assign-help">Saved so far comes from the month you are viewing. Raising it uses that month's available money. Lowering it returns money to that month.</p>
       <div class="field-row">
         <div class="field field-grow">
           <label for="fund-monthly" class="field-label">Monthly target</label>
@@ -396,6 +403,7 @@
         </button>
       </div>
       <p class="assign-help">These amounts apply to this month only. Other months stay the same.</p>
+      <p id="balance-fund-note" class="assign-help" hidden></p>
       <div id="balance-rows" class="balance-rows"></div>
       <p id="balance-status" class="assign-help tabular" role="status"></p>
       <p id="balance-error" class="inline-error" role="alert" hidden></p>
@@ -458,7 +466,7 @@
           <input id="savings-assign-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" class="amount-input tabular" />
         </div>
       </div>
-      <p class="assign-help">This changes only the selected month. Savings is not part of Left to spend.</p>
+      <p class="assign-help">This changes only extra savings for the selected month. Sinking fund deposits are counted separately. Savings is not available to spend.</p>
       <p id="savings-error" class="inline-error" role="alert" hidden></p>
       <div class="sheet-footer">
         <button id="btn-save-savings" type="submit" class="action-btn action-primary full-width">Save savings</button>

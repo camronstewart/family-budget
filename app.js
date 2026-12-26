@@ -21,6 +21,7 @@
     fundDeleteArmed: false,
     adjustingFund: null,
     fundAdjustMode: 'deposit',
+    fundUseMode: 'spend',
     logType: 'expense',
     splitCat1: '',
     splitCat2: '',
@@ -869,7 +870,7 @@
       minus.type = 'button';
       minus.className = 'fund-step-btn fund-spend-btn';
       minus.textContent = '−';
-      minus.setAttribute('aria-label', 'Spend from ' + f.name);
+      minus.setAttribute('aria-label', 'Spend or return from ' + f.name);
       minus.addEventListener('click', () => openFundAdjustSheet(f, 'spend'));
       const plus = document.createElement('button');
       plus.type = 'button';
@@ -897,18 +898,72 @@
     return Number(raw);
   }
 
+  function monthAvailable() {
+    return Number(summaryOf().left_to_spend || 0);
+  }
+
+  function setFundUseMode(mode) {
+    state.fundUseMode = mode === 'return' ? 'return' : 'spend';
+    document.querySelectorAll('#fund-adjust-modes [data-fund-mode]').forEach((btn) => {
+      const active = btn.dataset.fundMode === state.fundUseMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    renderFundAdjustCopy();
+  }
+
+  function renderFundAdjustCopy() {
+    const fund = state.adjustingFund;
+    if (!fund) return;
+    const monthLabel = formatMonthLabel(state.month);
+    const available = monthAvailable();
+    const amount = parseMoneyInput($('fund-adjust-amount').value);
+    const typed = isFinite(amount) && amount > 0 ? round2(amount) : 0;
+    const source = $('fund-adjust-source');
+    const preview = $('fund-adjust-preview');
+    const saveBtn = $('btn-save-fund-adjust');
+    const isDeposit = state.fundAdjustMode === 'deposit';
+    const isReturn = !isDeposit && state.fundUseMode === 'return';
+
+    if (isDeposit) {
+      $('sheet-fund-adjust-title').textContent = 'Deposit to ' + fund.name;
+      source.textContent = 'This money comes from ' + monthLabel + '.';
+      const after = round2(available - typed);
+      preview.textContent = 'Available now ' + formatMoney(available, true) + '. After this deposit ' + formatMoney(after, true) + '.';
+      saveBtn.textContent = 'Save deposit';
+      saveBtn.className = 'action-btn action-primary full-width';
+    } else if (isReturn) {
+      $('sheet-fund-adjust-title').textContent = 'Return from ' + fund.name;
+      source.textContent = 'This puts money back into ' + monthLabel + ' available to spend.';
+      const after = round2(available + typed);
+      preview.textContent = 'Available now ' + formatMoney(available, true) + '. After this return ' + formatMoney(after, true) + '.';
+      saveBtn.textContent = 'Return to ' + monthLabel;
+      saveBtn.className = 'action-btn action-primary full-width';
+    } else {
+      $('sheet-fund-adjust-title').textContent = 'Spend from ' + fund.name;
+      source.textContent = 'Spending uses money already set aside in this fund. ' + monthLabel + ' available stays the same.';
+      preview.textContent = formatMoney(fund.saved_amount, true) + ' saved. ' + monthLabel + ' available stays ' + formatMoney(available, true) + '.';
+      saveBtn.textContent = 'Save spend';
+      saveBtn.className = 'action-btn action-secondary full-width';
+    }
+  }
+
   function openFundAdjustSheet(fund, mode) {
     state.adjustingFund = fund;
     state.fundAdjustMode = mode;
+    state.fundUseMode = 'spend';
     const isDeposit = mode === 'deposit';
-    $('sheet-fund-adjust-title').textContent = (isDeposit ? 'Deposit to ' : 'Spend from ') + fund.name;
     $('sheet-fund-adjust-sub').textContent = formatMoney(fund.saved_amount, true) + ' saved of ' + formatMoney(fund.goal_amount) + ' goal';
+    $('fund-adjust-modes').hidden = isDeposit;
+    setFundUseMode('spend');
     const input = $('fund-adjust-amount');
-    input.value = isDeposit && Number(fund.monthly_target) > 0 ? String(fund.monthly_target) : '';
+    const available = monthAvailable();
+    if (isDeposit && Number(fund.monthly_target) > 0) {
+      input.value = String(Math.min(Number(fund.monthly_target), Math.max(0, available)));
+    } else {
+      input.value = '';
+    }
     $('fund-adjust-error').hidden = true;
-    const saveBtn = $('btn-save-fund-adjust');
-    saveBtn.textContent = isDeposit ? 'Save deposit' : 'Save spend';
-    saveBtn.className = 'action-btn full-width ' + (isDeposit ? 'action-primary' : 'action-secondary');
 
     const quick = $('fund-adjust-quick');
     quick.innerHTML = '';
@@ -922,10 +977,11 @@
       b.className = 'quick-amount-btn tabular';
       const isAll = !isDeposit && i === Math.min(opts.length, 4) - 1 && n === Number(fund.saved_amount) && ![25, 50, 100].includes(n);
       b.textContent = isAll ? 'All ' + formatMoney(n) : formatMoney(n);
-      b.addEventListener('click', () => { input.value = String(n); });
+      b.addEventListener('click', () => { input.value = String(n); renderFundAdjustCopy(); });
       quick.appendChild(b);
     });
 
+    renderFundAdjustCopy();
     $('sheet-fund-adjust').showModal();
     setTimeout(() => { input.focus(); input.select(); }, 60);
   }
@@ -936,19 +992,37 @@
     if (!fund) return;
     const amount = parseMoneyInput($('fund-adjust-amount').value);
     const errEl = $('fund-adjust-error');
+    const monthLabel = formatMonthLabel(state.month);
+    const available = monthAvailable();
     if (!isFinite(amount) || amount <= 0) {
       errEl.textContent = 'Enter an amount greater than $0.';
       errEl.hidden = false;
       return;
     }
     const isDeposit = state.fundAdjustMode === 'deposit';
+    const kind = isDeposit ? 'deposit' : state.fundUseMode;
+    if (isDeposit && round2(amount) - available > 0.001) {
+      errEl.textContent = monthLabel + ' has ' + formatMoney(available, true) + ' available to spend. Deposit ' + formatMoney(Math.max(0, available), true) + ' or less.';
+      errEl.hidden = false;
+      return;
+    }
+    if (!isDeposit && round2(amount) - Number(fund.saved_amount || 0) > 0.001) {
+      errEl.textContent = fund.name + ' has only ' + formatMoney(fund.saved_amount, true) + ' saved.';
+      errEl.hidden = false;
+      return;
+    }
     const btn = $('btn-save-fund-adjust');
     btn.disabled = true;
     try {
-      const res = await api('fund.adjust', { id: fund.id, delta: isDeposit ? amount : -amount });
+      const res = await api('fund.adjust', { id: fund.id, month: state.month, amount: amount, kind: kind });
       $('sheet-fund-adjust').close();
       const newSaved = res && res.fund ? res.fund.saved_amount : null;
-      showToast((isDeposit ? 'Deposited ' : 'Spent ') + formatMoney(amount, true) + (isDeposit ? ' to ' : ' from ') + fund.name + (newSaved !== null ? ' · ' + formatMoney(newSaved) + ' saved' : ''));
+      let toast = '';
+      if (kind === 'deposit') toast = 'Deposited ' + formatMoney(amount, true) + ' to ' + fund.name + ' from ' + monthLabel;
+      else if (kind === 'return') toast = 'Returned ' + formatMoney(amount, true) + ' from ' + fund.name + ' to ' + monthLabel;
+      else toast = 'Spent ' + formatMoney(amount, true) + ' from ' + fund.name;
+      if (newSaved !== null) toast += ' · ' + formatMoney(newSaved) + ' saved';
+      showToast(toast);
       await loadBudget();
     } catch (err) {
       errEl.textContent = err.message || 'Could not update fund.';
@@ -988,6 +1062,7 @@
     $('fund-monthly').value = fund ? String(fund.monthly_target || 0) : '';
     $('fund-date').value = fund && /^\d{4}-\d{2}-\d{2}$/.test(fund.target_date || '') ? fund.target_date : (fund && /^\d{4}-\d{2}$/.test(fund.target_date || '') ? fund.target_date + '-01' : '');
     $('fund-error').hidden = true;
+    $('fund-saved-help').textContent = 'Saved so far comes from ' + formatMonthLabel(state.month) + '. Raising it uses that month\'s available money. Lowering it returns money to that month.';
     state.fundIcon = fund && fund.icon ? fund.icon : 'piggy';
     renderFundIconPicker(state.fundIcon);
     const del = $('btn-delete-fund');
@@ -1012,13 +1087,22 @@
       errEl.hidden = false;
       return;
     }
+    const previousSaved = state.editingFund ? Number(state.editingFund.saved_amount || 0) : 0;
+    const increase = round2(saved - previousSaved);
+    const available = monthAvailable();
+    if (increase > 0 && increase - available > 0.001) {
+      errEl.textContent = formatMonthLabel(state.month) + ' has ' + formatMoney(available, true) + ' available to spend. Saved so far can rise by ' + formatMoney(Math.max(0, available), true) + ' or less.';
+      errEl.hidden = false;
+      return;
+    }
     const payload = {
       name: name,
       goal_amount: goal,
       saved_amount: saved,
       monthly_target: monthly,
       target_date: $('fund-date').value || '',
-      icon: state.fundIcon || 'piggy'
+      icon: state.fundIcon || 'piggy',
+      month: state.month
     };
     if (state.editingFund) payload.id = state.editingFund.id;
     const btn = $('btn-save-fund');
@@ -1026,7 +1110,7 @@
     try {
       await api('fund.save', payload);
       $('sheet-fund').close();
-      showToast((state.editingFund ? 'Saved ' : 'Added ') + name);
+      showToast((state.editingFund ? 'Saved ' : 'Added ') + name + ' · ' + formatMonthLabel(state.month));
       await loadBudget();
     } catch (err) {
       errEl.textContent = err.message || 'Could not save fund.';
@@ -1041,15 +1125,18 @@
     const del = $('btn-delete-fund');
     if (!state.fundDeleteArmed) {
       state.fundDeleteArmed = true;
-      del.textContent = 'Tap again to confirm delete';
+      const saved = Number(state.editingFund.saved_amount || 0);
+      del.textContent = saved > 0
+        ? 'Tap again to return ' + formatMoney(saved, true) + ' to ' + formatMonthLabel(state.month)
+        : 'Tap again to confirm delete';
       del.classList.add('is-confirm');
       return;
     }
     del.disabled = true;
     try {
-      await api('fund.delete', { id: state.editingFund.id });
+      await api('fund.delete', { id: state.editingFund.id, month: state.month });
       $('sheet-fund').close();
-      showToast('Deleted ' + state.editingFund.name);
+      showToast('Deleted ' + state.editingFund.name + ' · returned to ' + formatMonthLabel(state.month));
       await loadBudget();
     } catch (err) {
       showToast(err.message || 'Could not delete fund');
@@ -1203,6 +1290,7 @@
   function updateBalanceStatus() {
     const income = Number(summaryOf().budgeted_income || 0);
     let assigned = parseMoneyInput(($('balance-savings') || {}).value);
+    assigned += Number(summaryOf().fund_savings || 0);
     document.querySelectorAll('#balance-rows input[data-category]').forEach((inp) => {
       assigned += parseMoneyInput(inp.value) || 0;
     });
@@ -1222,7 +1310,16 @@
     buckets.forEach((b) => {
       wrap.appendChild(balanceRow(b.category, b.target, b.category));
     });
-    wrap.appendChild(balanceRow('Savings', sm.assigned_to_savings || 0, ''));
+    wrap.appendChild(balanceRow('Savings', sm.plan_savings !== undefined ? sm.plan_savings : (sm.assigned_to_savings || 0), ''));
+    const fundNote = $('balance-fund-note');
+    const fundSavings = Number(sm.fund_savings || 0);
+    if (Math.round(fundSavings * 100) !== 0) {
+      fundNote.hidden = false;
+      fundNote.textContent = 'Sinking funds this month: ' + formatMoney(fundSavings, true) + '. Already counted in savings. The Savings field is extra savings only.';
+    } else {
+      fundNote.hidden = true;
+      fundNote.textContent = '';
+    }
     $('balance-error').hidden = true;
     updateBalanceStatus();
     $('sheet-balance').showModal();
@@ -1282,7 +1379,7 @@
   function openSavingsSheet() {
     const sm = summaryOf();
     $('sheet-savings-sub').textContent = formatMonthLabel(state.month) + ' only';
-    $('savings-assign-amount').value = String(sm.assigned_to_savings || 0);
+    $('savings-assign-amount').value = String(sm.plan_savings !== undefined ? sm.plan_savings : (sm.assigned_to_savings || 0));
     $('savings-error').hidden = true;
     $('sheet-savings').showModal();
     setTimeout(() => $('savings-assign-amount').focus(), 60);
@@ -1316,11 +1413,10 @@
   function sweepInfo() {
     const sm = summaryOf();
     const ms = (state.data && state.data.month_sweep) || { swept: false, total: 0 };
-    const unspent = Number(sm.unspent_budget !== undefined ? sm.unspent_budget : Math.max(0, Number(sm.left_to_spend || 0)));
     const available = sm.sweep_available !== undefined
       ? Math.max(0, Number(sm.sweep_available || 0))
-      : Math.max(0, round2(unspent - Number(ms.total || 0)));
-    return { swept: !!ms.swept, sweptTotal: Number(ms.total || 0), available: round2(available), unspent: unspent };
+      : Math.max(0, Number(sm.left_to_spend || 0));
+    return { swept: !!ms.swept, sweptTotal: Number(ms.total || 0), available: round2(available) };
   }
 
   function renderSweepRow() {
@@ -1424,7 +1520,7 @@
     const funds = (state.data && state.data.sinking_funds) || [];
     if (!funds.length) { showToast('Add a sinking fund first'); return; }
     state.sweepFundId = funds.some((f) => f.id === state.sweepFundId) ? state.sweepFundId : funds[0].id;
-    $('sheet-sweep-sub').textContent = formatMonthLabel(state.month) + ' · ' + formatMoney(info.available, true) + ' unspent' + (info.swept ? ' · already swept ' + formatMoney(info.sweptTotal, true) : '');
+    $('sheet-sweep-sub').textContent = 'This money comes from ' + formatMonthLabel(state.month) + ' · ' + formatMoney(info.available, true) + ' available' + (info.swept ? ' · already swept ' + formatMoney(info.sweptTotal, true) : '');
     $('sweep-amount').value = info.available > 0 ? info.available.toFixed(2) : '';
     $('sweep-error').hidden = true;
     setSweepSplit(false);
@@ -1440,6 +1536,12 @@
     let allocations = [];
     if (!isFinite(amount) || amount <= 0) {
       errEl.textContent = 'Enter an amount greater than $0.';
+      errEl.hidden = false;
+      return;
+    }
+    const sweepAvailable = sweepInfo().available;
+    if (round2(amount) - sweepAvailable > 0.001) {
+      errEl.textContent = formatMonthLabel(state.month) + ' has ' + formatMoney(sweepAvailable, true) + ' available to sweep. Sweep ' + formatMoney(sweepAvailable, true) + ' or less.';
       errEl.hidden = false;
       return;
     }
@@ -1670,6 +1772,10 @@
     $('form-fund').addEventListener('submit', submitFundForm);
     $('btn-delete-fund').addEventListener('click', handleDeleteFund);
     $('form-fund-adjust').addEventListener('submit', submitFundAdjust);
+    $('fund-adjust-amount').addEventListener('input', renderFundAdjustCopy);
+    document.querySelectorAll('#fund-adjust-modes [data-fund-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => setFundUseMode(btn.dataset.fundMode));
+    });
     $('form-target').addEventListener('submit', submitTargetForm);
 
     document.querySelectorAll('#sheet-target .seg-btn').forEach((btn) => {

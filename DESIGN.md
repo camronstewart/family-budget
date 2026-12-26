@@ -22,9 +22,9 @@ Use these labels and meanings everywhere:
 | Received income | Non-excluded income transactions in the selected month. |
 | Budgeted income | The amount this month is allowed to assign. Defaults to received income. A custom amount stays until someone switches back to received income. |
 | Assigned to spend | Sum of this month's spending-category targets. |
-| Assigned to savings | This month's savings assignment. It is not spendable cash. |
+| Assigned to savings | Extra savings for this month, plus money moved into sinking funds from this month. It is not spendable cash. |
 | Left to assign | Budgeted income minus spending assignments minus savings. |
-| Available to spend | Budgeted income minus savings set aside minus money already spent. Category leftovers are not subtracted again. |
+| Available to spend | Budgeted income minus savings set aside minus money already spent. Category leftovers are not subtracted again. Sinking fund deposits from this month count as savings set aside. |
 | Left to spend | Do not use this as the main figure. Category rows still show each category's remaining amount. |
 
 Rules:
@@ -88,7 +88,8 @@ Balancing must be obvious:
 - Custom vs received is stated in words.
 - Mismatch notice is visible without opening a sheet.
 - Left to assign / over-assigned / balanced is visible.
-- Savings assignment is visible and labeled as not part of Left to spend.
+- Savings assignment is visible and labeled as not part of Available to spend.
+- A sinking fund deposit names the month the money comes from and shows Available to spend before and after.
 - Month switch updates every income figure.
 
 ## Review before implementation
