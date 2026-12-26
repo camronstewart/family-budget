@@ -28,9 +28,10 @@ function handleBudgetGet_(ss, req) {
   var overridesByCat = {};
   var defaultOrder = [];
 
+  var overrideRowsByCat = {};
   for (var i = 0; i < targetTable.rows.length; i++) {
     var row = targetTable.rows[i];
-    var m = String(row.month || '').trim();
+    var m = formatSheetMonth_(row.month);
     var cat = String(row.category || '').trim();
     if (!cat) continue;
     var entry = {
@@ -44,7 +45,11 @@ function handleBudgetGet_(ss, req) {
       defaultsByCat[cat] = entry;
       defaultOrder.push(cat);
     } else if (m === month) {
-      overridesByCat[cat] = entry;
+      var prevOverride = overrideRowsByCat[cat];
+      if (!prevOverride || targetRowIsNewer_(row, prevOverride)) {
+        overridesByCat[cat] = entry;
+        overrideRowsByCat[cat] = row;
+      }
     }
   }
 
@@ -87,7 +92,7 @@ function handleBudgetGet_(ss, req) {
   for (var k = 0; k < txTable.rows.length; k++) {
     var tr = txTable.rows[k];
     var txDate = formatSheetDate_(tr.date);
-    var txMonth = String(tr.month || (txDate ? txDate.slice(0, 7) : '')).trim();
+    var txMonth = formatSheetMonth_(tr.month) || (txDate ? txDate.slice(0, 7) : '');
     if (txMonth && /^\d{4}-\d{2}$/.test(txMonth)) {
       monthSet[txMonth] = true;
     }
@@ -224,7 +229,7 @@ function handleTxAdd_(ss, req) {
   var txId = 'tx_' + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
 
   var sheet = getTab_(ss, 'Transactions');
-  sheet.appendRow([
+  writeTransactionRow_(sheet, sheet.getLastRow() + 1, [
     txId, date, month, description, amt, category, 'manual', '', false, '', now, now
   ]);
 
@@ -285,7 +290,7 @@ function handleTxUpdate_(ss, req) {
   }
   var now = nowIso_();
 
-  sheet.getRange(found._row, 1, 1, 12).setValues([[
+  writeTransactionRow_(sheet, found._row, [
     txId,
     date,
     month,
@@ -298,7 +303,7 @@ function handleTxUpdate_(ss, req) {
     excludeReason,
     String(found.created_at || now),
     now
-  ]]);
+  ]);
 
   var result = {
     transaction: {
@@ -360,8 +365,9 @@ function handleTargetSave_(ss, req) {
   for (var i = 0; i < table.rows.length; i++) {
     var r = table.rows[i];
     if (String(r.category).trim() === category) {
-      if (String(r.month).trim() === 'DEFAULT') defaultMeta = r;
-      if (String(r.month).trim() === monthKey) existing = r;
+      var rowMonth = formatSheetMonth_(r.month);
+      if (rowMonth === 'DEFAULT') defaultMeta = r;
+      if (rowMonth === monthKey && (!existing || targetRowIsNewer_(r, existing))) existing = r;
     }
   }
 
@@ -369,15 +375,12 @@ function handleTargetSave_(ss, req) {
   var sortOrder = existing ? Number(existing.sort_order || 99) : (defaultMeta ? Number(defaultMeta.sort_order || 99) : table.rows.length + 1);
   var color = existing ? String(existing.color || '#475569') : (defaultMeta ? String(defaultMeta.color || '#475569') : '#475569');
   var icon = existing ? String(existing.icon || '') : (defaultMeta ? String(defaultMeta.icon || '') : '');
+  var values = [monthKey, category, targetAmount, sortOrder, color, icon, now];
 
   if (existing) {
-    sheet.getRange(existing._row, 1, 1, 7).setValues([[
-      monthKey, category, targetAmount, sortOrder, color, icon, now
-    ]]);
+    writeTargetRow_(sheet, existing._row, values);
   } else {
-    sheet.appendRow([
-      monthKey, category, targetAmount, sortOrder, color, icon, now
-    ]);
+    writeTargetRow_(sheet, sheet.getLastRow() + 1, values);
   }
 
   return {
@@ -390,8 +393,25 @@ function handleTargetSave_(ss, req) {
 }
 
 function normalizeMonth_(val) {
-  var s = String(val || '').trim();
+  var s = formatSheetMonth_(val);
   return /^\d{4}-\d{2}$/.test(s) ? s : '';
+}
+
+function targetRowIsNewer_(candidate, current) {
+  var candidateAt = sheetTimestamp_(candidate && candidate.updated_at);
+  var currentAt = sheetTimestamp_(current && current.updated_at);
+  if (candidateAt !== currentAt) return candidateAt > currentAt;
+  return Number(candidate && candidate._row || 0) >= Number(current && current._row || 0);
+}
+
+function writeTargetRow_(sheet, rowIndex, values) {
+  keepMonthText_(sheet, rowIndex, 1, 1);
+  sheet.getRange(rowIndex, 1, 1, 7).setValues([values]);
+}
+
+function writeTransactionRow_(sheet, rowIndex, values) {
+  keepMonthText_(sheet, rowIndex, 3, 1);
+  sheet.getRange(rowIndex, 1, 1, 12).setValues([values]);
 }
 
 function normalizeDate_(val) {
@@ -840,7 +860,7 @@ function txRowToPublic_(r) {
   return {
     tx_id: String(r.tx_id || ''),
     date: date,
-    month: String(r.month || (date ? date.slice(0, 7) : '')),
+    month: formatSheetMonth_(r.month) || (date ? date.slice(0, 7) : ''),
     description: String(r.description || ''),
     amount: roundCents_(r.amount),
     category: cat,
@@ -898,7 +918,7 @@ function handleTxSplit_(ss, req) {
   var part1Key = origKey;
 
   var date = formatSheetDate_(found.date);
-  var month = String(found.month || date.slice(0, 7));
+  var month = formatSheetMonth_(found.month) || date.slice(0, 7);
   var desc = String(found.description || '');
   var source = String(found.source || 'manual');
   var now = nowIso_();
@@ -906,10 +926,10 @@ function handleTxSplit_(ss, req) {
   var desc2 = req.part2_note !== undefined && String(req.part2_note).trim() ? String(req.part2_note).trim() : desc;
   var txId2 = 'tx_' + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
 
-  sheet.getRange(found._row, 1, 1, 12).setValues([[
+  writeTransactionRow_(sheet, found._row, [
     txId, date, month, desc1, part1, cat1, source, part1Key, false, '', String(found.created_at || now), now
-  ]]);
-  sheet.appendRow([
+  ]);
+  writeTransactionRow_(sheet, sheet.getLastRow() + 1, [
     txId2, date, month, desc2, part2, cat2, source, part2Key, false, '', now, now
   ]);
 

@@ -95,6 +95,34 @@ test('category target can be changed for this month only', async ({ page }) => {
   await expect(page.locator('.bucket-row').first()).toContainText('$363.58 left');
   await page.click('#btn-prev-month');
   await expect(page.locator('.bucket-target-btn').first()).toHaveText('$600');
+  await page.click('#btn-next-month');
+  await page.reload();
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450');
+});
+
+test('all future months target survives reload', async ({ page }) => {
+  await openApp(page);
+  await page.locator('.bucket-target-btn').first().click();
+  await page.click('#sheet-target [data-scope="default"]');
+  await page.fill('#target-amount', '700');
+  await page.click('#btn-save-target');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$700');
+  await page.reload();
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$700');
+  await page.click('#btn-prev-month');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$700');
+});
+
+test('balance month category amounts survive reload', async ({ page }) => {
+  await openApp(page);
+  await page.click('#btn-balance-month');
+  await page.locator('#balance-rows input[data-category="Groceries"]').fill('450');
+  await page.click('#btn-save-balance');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450');
+  await page.reload();
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450');
+  await page.click('#btn-prev-month');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$600');
 });
 
 test('log, recategorize, and exclude a transaction', async ({ page }) => {
