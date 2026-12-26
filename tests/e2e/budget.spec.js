@@ -60,7 +60,8 @@ test('custom income changes available to spend and survives reload', async ({ pa
 
 test('restoring excluded income raises available to spend', async ({ page }) => {
   await openApp(page);
-  await page.click('#btn-review-excluded');
+  await expect(page.locator('#btn-review-excluded')).toBeHidden();
+  await page.click('#btn-view-excluded');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample excluded bonus' }).click();
   await expect(page.locator('#sheet-tx-sub')).toContainText('Excluded by you');
   await page.click('#btn-toggle-exclude');
@@ -292,11 +293,11 @@ test('linked deposit shows pending transfer and lowers left to spend', async ({ 
 test('excluded transfer can be categorized to a sinking fund and undone', async ({ page, request }) => {
   await request.post('/test/seed-savings');
   await openApp(page);
-  await page.click('#btn-review-excluded');
+  await page.click('#btn-view-excluded');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
   await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Family Trips' }).click();
   await expect(page.locator('#hero-spent-line')).toContainText('Savings $250');
-  await page.click('#btn-review-excluded');
+  await page.click('#btn-view-excluded');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
   await page.click('#btn-undo-fund-tx');
   await expect(page.locator('#hero-spent-line')).toContainText('Savings $0');
@@ -309,7 +310,7 @@ test('categorizing a transfer asks before linking a pending deposit', async ({ p
   await page.fill('#fund-adjust-amount', '250');
   await page.click('#btn-save-fund-adjust');
   await expect(page.locator('#funds-list')).toContainText('$250.00 pending');
-  await page.click('#btn-review-excluded');
+  await page.click('#btn-view-excluded');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
   await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Family Trips' }).click();
   await expect(page.locator('#tx-match-choice')).toBeVisible();
@@ -330,6 +331,62 @@ test('failed load shows retry', async ({ page, request }) => {
   await expect(page.locator('.hero-card')).toBeHidden();
   await page.click('#btn-retry-load');
   await expect(page.locator('#plan-budgeted')).toHaveText('$4,200');
+});
+
+test('saving income shows the new numbers without a loading flash', async ({ page }) => {
+  await openApp(page);
+  await page.click('#btn-edit-income');
+  await page.click('#sheet-income [data-income-mode="custom"]');
+  await page.fill('#income-custom-amount', '4500');
+  await page.click('#btn-save-income');
+  await expect(page.locator('#load-status')).toBeHidden();
+  await expect(page.locator('#plan-budgeted')).toHaveText('$4,500');
+  await expect(page.locator('#hero-amount')).toHaveText('$4,389.48');
+});
+
+test('review banner ignores normal exclusions and new categories appear', async ({ page, request }) => {
+  await request.post('/test/seed-release');
+  await openApp(page);
+  await expect(page.locator('.bucket-row', { hasText: 'Medical' })).toBeVisible();
+  await expect(page.locator('.bucket-row', { hasText: 'Gifts & Holidays' })).toBeVisible();
+  await expect(page.locator('#btn-review-excluded')).toHaveText('1 transaction needs review');
+  await expect(page.locator('#btn-view-excluded')).toBeVisible();
+  await page.click('#btn-review-moves');
+  await expect(page.locator('#moves-view')).toBeVisible();
+  await expect(page.locator('#moves-view')).toContainText('Sample dental clinic');
+  await expect(page.locator('#moves-view')).toContainText('Shopping & Family → Medical');
+  await expect(page.locator('.move-row', { hasText: 'Sample annual membership fee' }).locator('input')).not.toBeChecked();
+  await expect(page.locator('#moves-view')).toContainText('card fee');
+  await page.click('#btn-apply-moves');
+  await expect(page.locator('#app-view')).toBeVisible();
+  await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample dental clinic' }).filter({ hasText: 'Dec 8' })).toContainText('Medical');
+  await page.reload();
+  await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample dental clinic' }).filter({ hasText: 'Dec 8' })).toContainText('Medical');
+});
+
+test('marking a needs-review credit as a refund reduces spending', async ({ page, request }) => {
+  await request.post('/test/seed-release');
+  await openApp(page);
+  const before = await page.locator('#hero-amount').textContent();
+  await page.click('#btn-review-excluded');
+  await page.locator('#tx-list .tx-row', { hasText: 'Sample shoe store refund' }).click();
+  await expect(page.locator('#tx-refund-box')).toBeVisible();
+  await page.locator('#tx-refund-pills .cat-pill', { hasText: 'Clothing' }).click();
+  await page.click('#btn-mark-refund');
+  await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample shoe store refund' })).toContainText('Refund');
+  await expect(page.locator('#btn-review-excluded')).toBeHidden();
+  await expect(page.locator('#hero-amount')).not.toHaveText(before);
+  await expect(page.locator('#plan-received-line')).toHaveText('Received $4,200');
+});
+
+test('zero minimum balance shows $0 and unassigned stays aligned', async ({ page, request }) => {
+  await request.post('/test/seed-release');
+  await openApp(page);
+  await page.click('#btn-open-savings');
+  await expect(page.locator('#savings-view')).toContainText('Minimum balance, kept aside');
+  await expect(page.locator('#savings-view')).not.toContainText('-$0');
+  const minAmount = page.locator('.savings-line', { hasText: 'Minimum balance, kept aside' }).locator('strong').first();
+  await expect(minAmount).toHaveText('$0');
 });
 
 test('failed income save keeps the sheet open', async ({ page, request }) => {

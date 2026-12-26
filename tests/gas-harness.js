@@ -227,7 +227,7 @@ function loadBackend(options) {
 
   vm.createContext(context);
   const dir = path.join(__dirname, '..', 'apps-script');
-  ['api.gs', 'budget.gs', 'csv.gs', 'income.gs', 'savings.gs'].forEach((file) => {
+  ['api.gs', 'budget.gs', 'csv.gs', 'income.gs', 'savings.gs', 'categories.gs'].forEach((file) => {
     vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context, { filename: file });
   });
 
@@ -274,4 +274,33 @@ function savingsSeed() {
   return seed;
 }
 
-module.exports = { loadBackend, defaultSeed, savingsSeed, createSpreadsheet };
+function releaseSeed() {
+  const seed = defaultSeed();
+  seed.SavingsAccounts = [
+    ['account_id', 'account_name', 'minimum_balance', 'updated_at'],
+    ['m1_hysa', 'M1 High-Yield Savings', 0, '2026-12-26T12:00:00.000Z']
+  ];
+  seed.SavingsBalances = [
+    ['account_id', 'account_name', 'balance', 'last_updated'],
+    ['m1_hysa', 'M1 High-Yield Savings', 2500, '2026-12-26T12:00:00.000Z'],
+    ['schwab_family', 'Schwab Family Saving', '', ''],
+    ['navy_federal', 'Navy Federal savings', '', '']
+  ];
+  seed.Transactions.push(
+    ['tx_dec_dental', '2026-12-08', '2026-12', 'Sample dental clinic', 80, 'Shopping & Family', 'fold_csv', '2026-12-08|sample dental clinic|-8000|1', false, '', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z'],
+    ['tx_dec_util', '2026-12-09', '2026-12', 'Sample city utilities', 120, 'Bills & Home', 'fold_csv', '2026-12-09|sample city utilities|-12000|1', false, '', '2026-12-09T00:00:00.000Z', '2026-12-09T00:00:00.000Z'],
+    ['tx_dec_ins', '2026-12-10', '2026-12', 'Sample auto insurance', 90, 'Bills & Home', 'fold_csv', '2026-12-10|sample auto insurance|-9000|1', false, '', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z'],
+    ['tx_dec_loan', '2026-12-11', '2026-12', 'Sample student loan payment', 150, 'Giving & Misc', 'fold_csv', '2026-12-11|sample student loan payment|-15000|1', false, '', '2026-12-11T00:00:00.000Z', '2026-12-11T00:00:00.000Z'],
+    ['tx_dec_stream', '2026-12-12', '2026-12', 'Sample streaming subscription', 15.99, 'Fun & Trips', 'fold_csv', '2026-12-12|sample streaming subscription|-1599|1', false, '', '2026-12-12T00:00:00.000Z', '2026-12-12T00:00:00.000Z'],
+    ['tx_dec_shoes', '2026-12-13', '2026-12', 'Sample shoe store', 64, 'Shopping & Family', 'fold_csv', '2026-12-13|sample shoe store|-6400|1', false, '', '2026-12-13T00:00:00.000Z', '2026-12-13T00:00:00.000Z'],
+    ['tx_dec_gift', '2026-12-14', '2026-12', 'Sample holiday gift shop', 42, 'Shopping & Family', 'fold_csv', '2026-12-14|sample holiday gift shop|-4200|1', false, '', '2026-12-14T00:00:00.000Z', '2026-12-14T00:00:00.000Z'],
+    ['tx_dec_fee', '2026-12-15', '2026-12', 'Sample annual membership fee', 95, 'Bills & Home', 'fold_csv', '2026-12-15|sample annual membership fee|-9500|1', false, '', '2026-12-15T00:00:00.000Z', '2026-12-15T00:00:00.000Z'],
+    ['tx_dec_giftcard', '2026-12-16', '2026-12', 'Sample gift card', 25, 'Shopping & Family', 'fold_csv', '2026-12-16|sample gift card|-2500|1', false, '', '2026-12-16T00:00:00.000Z', '2026-12-16T00:00:00.000Z'],
+    ['tx_dec_manual_med', '2026-12-17', '2026-12', 'Sample dental clinic', 30, 'Fun & Trips', 'manual', '', false, '', '2026-12-17T00:00:00.000Z', '2026-12-17T00:00:00.000Z'],
+    ['tx_dec_refund_old', '2026-12-18', '2026-12', 'Sample shoe store refund', 20, 'Excluded', 'fold_csv', '2026-12-18|sample shoe store refund|2000|1', true, 'needs review: card refund/credit (positive-only sheet; not subtracted from spending)', '2026-12-18T00:00:00.000Z', '2026-12-18T00:00:00.000Z'],
+    ['tx_dec_return_income', '2026-12-19', '2026-12', 'Sample TAX RETURN deposit', 200, 'Excluded', 'fold_csv', '2026-12-19|sample tax return deposit|20000|1', true, 'income_or_credit', '2026-12-19T00:00:00.000Z', '2026-12-19T00:00:00.000Z']
+  );
+  return seed;
+}
+
+module.exports = { loadBackend, defaultSeed, savingsSeed, releaseSeed, createSpreadsheet };

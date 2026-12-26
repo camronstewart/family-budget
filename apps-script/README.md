@@ -1,6 +1,6 @@
 # Family Budget Apps Script backend
 
-These are the Family Budget API files (`api.gs`, `budget.gs`, `csv.gs`, `income.gs`, `savings.gs`, `appsscript.json`). The folder contains no spreadsheet IDs, emails, tokens, or live amounts. Fund budget moves are stored on a `FundMoves` tab created on first use.
+These are the Family Budget API files (`api.gs`, `budget.gs`, `csv.gs`, `income.gs`, `savings.gs`, `categories.gs`, `appsscript.json`). The folder contains no spreadsheet IDs, emails, tokens, or live amounts. Fund budget moves are stored on a `FundMoves` tab created on first use.
 
 ## Script Properties
 
@@ -18,7 +18,7 @@ Apps Script shares one global scope. Duplicate copies of the same file will coll
 
 1. Open the existing Family Budget API project.
 2. Update the existing files in place: `api.gs`, `budget.gs`, `csv.gs`, `income.gs`, and `appsscript.json`.
-3. Add `savings.gs` if that file is not already in the project. Do not delete files.
+3. Add `savings.gs` and `categories.gs` if those files are not already in the project. Do not delete files.
 4. Leave Script Properties unchanged.
 5. Keep any existing daily-sync trigger. It may write `Transactions` and `SavingsBalances`. Month values stay literal text such as `2026-12`. Existing date or serial month cells are read as the stored calendar day.
 6. Deploy a **new version of the existing web app** so the current `/exec` URL stays the same.
@@ -54,8 +54,29 @@ Rules for the daily sync:
 - Amounts stay positive. Direction lives only in `dedupe_key`: outflow cents are negative, inflow cents are positive, for example `2026-12-20|sample transfer to savings|-25000|1`.
 - New internal transfers and savings moves stay `excluded=true` with `exclude_reason` `internal_transfer` or `savings_investment`.
 - Credit card payments stay excluded with `card_payoff`.
-- Never overwrite `category`, `excluded`, `exclude_reason`, or `updated_at` on a row the household already categorized. The app also stores fund categorizations on `FundTxLinks` and restores them if a later sync rewrites the transaction row.
+- Never overwrite `category`, `excluded`, `exclude_reason`, or `updated_at` on a row the household already categorized. The app also stores fund categorizations on `FundTxLinks` and restores them if a later sync rewrites the transaction row. Manual category edits are stored on `TxCategoryEdits`.
 - Fold Checking and Fold Card CSVs are still imported by the app. The same categorization flow works for synced and imported rows.
+- Use these spending category names exactly: `Groceries`, `Dining`, `Gas & Auto`, `Bills & Home`, `Shopping & Family`, `Fun & Trips`, `Giving & Misc`, `Medical`, `Utilities`, `Insurance`, `Debt`, `Subscriptions`, `Clothing`, `Gifts & Holidays`.
+- Clear new-category matches on new outflows should be written directly to the new category. Vehicle gas stays `Gas & Auto`. Do not treat a gas utility bill as vehicle gas.
+
+## Daily sync: refunds
+
+A genuine purchase refund is money coming back from a merchant. It is not income, cashback, a card payment, an internal transfer, a savings move, or a loan deposit.
+
+Write a counted refund as:
+
+- `amount`: positive dollars
+- `dedupe_key`: inflow with **positive** cents, for example `2026-12-18|sample shoe store refund|2000|1`
+- `category`: the spending category of the original purchase, such as `Clothing`
+- `excluded`: `false`
+- `exclude_reason`: `refund`
+- `month`: literal text `YYYY-MM`
+
+If the refund is real but the category is unclear, keep it excluded and set `exclude_reason` to `needs review: card refund/credit (positive-only sheet; not subtracted from spending)` so the household can mark it as a refund in the app.
+
+Do **not** infer a refund from the word `RETURN` alone. Tax refunds and other bank credits labeled `RETURN` stay income or excluded credits unless they are genuine purchase refunds.
+
+Existing excluded refunds already stored with that needs-review reason stay excluded until someone marks them as a refund and chooses a category.
 
 ## New actions
 
@@ -67,6 +88,9 @@ Rules for the daily sync:
 - `fund.save` / `fund.link` may include `account_id`: `m1_hysa`, `schwab_family`, or `navy_federal`
 - `savings.account.save` `{ account_id, minimum_balance }`
 - `savings.allocate` `{ account_id, minimum_balance?, allocations: [{ fund_id, amount }] }` — assigns money already in savings and does not change the month
+- `moves.preview` `{ month, tx_ids?, move_targets? }`
+- `moves.apply` `{ month, tx_ids, move_targets, request_id }` — recategorize selected transactions for that month; optional target move stays in that month
+- `tx.refund` `{ tx_id, category, mark_refund: true }` — count an excluded credit as a refund
 - `tx.update` `{ tx_id, fund_id }` categorizes a transaction as a transfer to that sinking fund. Send `fund_id: ""` to undo. If the amount may already be counted, the response asks the user to send `match_action: "link"` or `"separate"`.
 
 Available to spend = budgeted income − savings − spent. Savings includes extra savings plus this month's sinking-fund deposits, sweeps, saved-amount changes, and categorized transfers. Assigning money already in savings does not change Available to spend. A linked monthly deposit stays pending until the household categorizes the bank transfer and confirms it is the same money.
