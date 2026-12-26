@@ -29,9 +29,10 @@
 
 ## 6. Sinking Funds
 - The **Sinking Funds** section sits below Categories and shows total saved vs. goals.
-- Tap **+** to deposit or **−** to spend from a fund, then confirm the amount (quick-amount chips are available; the monthly target is prefilled for deposits).
-- Tap a fund's name to edit its name, goal, saved amount, monthly target, target date, or icon, or to delete it (tap twice to confirm).
-- Tap **+ Add** to create a new fund.
+- Tap **+** to deposit. The sheet says the money comes from the month you are viewing and shows Available to spend before and after. You cannot deposit more than that month has available.
+- Tap **−** to spend money already in the fund, or switch to **Return to budget** to put money back into the selected month.
+- Tap a fund's name to edit it. Raising **Saved so far** takes money from the selected month; lowering it returns money to that month. Deleting a fund returns its saved amount to the selected month (tap twice to confirm).
+- Tap **+ Add** to create a new fund. Any starting saved amount comes from the selected month.
 
 ## 7. Switch Months
 - Tap **<** or **>** beside the month name at the top to view another month's Left to Spend, income, categories, and transactions.
@@ -52,6 +53,6 @@
 - Tap **Split across 2 categories**, enter the Part 1 amount (Part 2 fills in automatically), pick both categories, and tap **Split Transaction**. Re-importing the same CSV will not duplicate a split transaction.
 
 ## 10. Month-End Surplus Sweep
-- When the month shown has unspent budget, tap **Sweep $X to Sinking Funds** on the Left to Spend card.
-- Keep the prefilled amount or change it, pick one fund, or turn on **Split across funds** and enter an amount per fund, then tap **Sweep to Funds**.
-- After a sweep, a **Swept $X** badge appears; you can still sweep more.
+- When the month shown still has Available to spend, tap **Sweep $X to Sinking Funds**.
+- The sweep comes from that month's remaining available money, not from leftover category targets. Keep the prefilled amount or change it, pick one fund, or turn on **Split across funds** and enter an amount per fund, then tap **Sweep to Funds**.
+- After a sweep, Available to spend and Left to assign drop, savings for that month rise, and a **Swept $X** badge appears.

@@ -158,9 +158,92 @@ test('csv import adds synthetic rows and raises available to spend', async ({ pa
 test('sinking fund deposit updates saved amount', async ({ page }) => {
   await openApp(page);
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
+  await expect(page.locator('#fund-adjust-source')).toContainText('This money comes from Dec 2026');
   await page.fill('#fund-adjust-amount', '50');
+  await expect(page.locator('#fund-adjust-preview')).toContainText('Available now $4,089.48');
+  await expect(page.locator('#fund-adjust-preview')).toContainText('After this deposit $4,039.48');
   await page.click('#btn-save-fund-adjust');
   await expect(page.locator('#funds-summary')).toContainText('$450');
+  await expect(page.locator('#hero-amount')).toHaveText('$4,039.48');
+  await expect(page.locator('#hero-spent-line')).toContainText('Savings $50');
+  await expect(page.locator('#assign-amount')).toHaveText('$1,250');
+});
+
+test('sinking fund deposit cannot exceed available to spend', async ({ page }) => {
+  await openApp(page);
+  await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
+  await page.fill('#fund-adjust-amount', '5000');
+  await page.click('#btn-save-fund-adjust');
+  await expect(page.locator('#fund-adjust-error')).toContainText('Dec 2026 has $4,089.48 available to spend');
+  await expect(page.locator('#sheet-fund-adjust')).toBeVisible();
+  await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
+});
+
+test('spend leaves the month budget alone and return restores a deposit', async ({ page }) => {
+  await openApp(page);
+  await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
+  await page.fill('#fund-adjust-amount', '50');
+  await page.click('#btn-save-fund-adjust');
+  await expect(page.locator('#hero-amount')).toHaveText('$4,039.48');
+
+  await page.getByRole('button', { name: 'Spend or return from Car repair' }).click();
+  await expect(page.locator('#sheet-fund-adjust-title')).toHaveText('Spend from Car repair');
+  await page.fill('#fund-adjust-amount', '20');
+  await page.click('#btn-save-fund-adjust');
+  await expect(page.locator('#funds-summary')).toContainText('$430');
+  await expect(page.locator('#hero-amount')).toHaveText('$4,039.48');
+
+  await page.getByRole('button', { name: 'Spend or return from Car repair' }).click();
+  await page.click('#fund-adjust-modes [data-fund-mode="return"]');
+  await expect(page.locator('#fund-adjust-source')).toContainText('back into Dec 2026');
+  await page.fill('#fund-adjust-amount', '30');
+  await page.click('#btn-save-fund-adjust');
+  await expect(page.locator('#funds-summary')).toContainText('$400');
+  await expect(page.locator('#hero-amount')).toHaveText('$4,069.48');
+  await expect(page.locator('#hero-spent-line')).toContainText('Savings $20');
+});
+
+test('fund deposit stays in December after switching months and reloading', async ({ page }) => {
+  await openApp(page);
+  await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
+  await page.fill('#fund-adjust-amount', '50');
+  await page.click('#btn-save-fund-adjust');
+  await expect(page.locator('#hero-amount')).toHaveText('$4,039.48');
+
+  await page.click('#btn-prev-month');
+  await expect(page.locator('#month-label')).toHaveText('Nov 2026');
+  await expect(page.locator('#hero-amount')).toHaveText('$3,046');
+  await expect(page.locator('#funds-summary')).toContainText('$450');
+
+  await page.click('#btn-next-month');
+  await page.reload();
+  await expect(page.locator('#hero-amount')).toHaveText('$4,039.48');
+  await expect(page.locator('#funds-summary')).toContainText('$450');
+});
+
+test('surplus sweep uses available to spend and deducts it', async ({ page }) => {
+  await openApp(page);
+  await expect(page.locator('#btn-open-sweep')).toContainText('Sweep $4,089.48 to Sinking Funds');
+  await page.click('#btn-open-sweep');
+  await expect(page.locator('#sheet-sweep-sub')).toContainText('This money comes from Dec 2026');
+  await page.fill('#sweep-amount', '100');
+  await page.click('#btn-sweep-submit');
+  await expect(page.locator('#hero-amount')).toHaveText('$3,989.48');
+  await expect(page.locator('#hero-spent-line')).toContainText('Savings $100');
+  await expect(page.locator('#funds-summary')).toContainText('$500');
+});
+
+test('balance month keeps sinking fund deposits in savings', async ({ page }) => {
+  await openApp(page);
+  await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
+  await page.fill('#fund-adjust-amount', '50');
+  await page.click('#btn-save-fund-adjust');
+  await page.click('#btn-balance-month');
+  await expect(page.locator('#balance-fund-note')).toContainText('Sinking funds this month: $50.00');
+  await expect(page.locator('#balance-savings')).toHaveValue('0');
+  await page.click('#btn-save-balance');
+  await expect(page.locator('#hero-spent-line')).toContainText('Savings $50');
+  await expect(page.locator('#hero-amount')).toHaveText('$4,039.48');
 });
 
 test('failed load shows retry', async ({ page, request }) => {

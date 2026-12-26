@@ -102,7 +102,9 @@ function attachMonthIncome_(ss, payload) {
     savings_amount: 0
   };
   var income = resolveBudgetedIncome_(plan, received);
-  var savings = roundCents_(plan.savings_amount);
+  var planSavings = roundCents_(plan.savings_amount);
+  var fundSavings = roundCents_(payload.fund_savings || 0);
+  var savings = roundCents_(planSavings + fundSavings);
   var available = roundCents_(income.budgeted_income - savings - spent);
   var leftToAssign = roundCents_(income.budgeted_income - assignedSpend - savings);
   var capacity = roundCents_(income.budgeted_income - savings);
@@ -110,23 +112,34 @@ function attachMonthIncome_(ss, payload) {
   if (Math.round(leftToAssign * 100) === 0) assignStatus = 'balanced';
   else if (leftToAssign < 0) assignStatus = 'over';
 
+  // Sweeps use actual remaining cash. Older sweeps that never hit the fund
+  // ledger still reduce how much more can be swept, without rewriting history.
+  var recordedSweep = roundCents_((payload.month_sweep && payload.month_sweep.total) || 0);
+  var ledgerSweep = roundCents_(payload.ledger_sweep_total || 0);
+  var legacySweep = Math.max(0, roundCents_(recordedSweep - ledgerSweep));
+  var sweepAvailable = Math.max(0, roundCents_(available - legacySweep));
+
   summary.received_income = income.received_income;
   summary.budgeted_income = income.budgeted_income;
   summary.income_mode = income.income_mode;
   summary.income_mismatch = income.income_mismatch;
   summary.assigned_to_spend = assignedSpend;
+  summary.plan_savings = planSavings;
+  summary.fund_savings = fundSavings;
   summary.assigned_to_savings = savings;
   summary.left_to_assign = leftToAssign;
   summary.assign_status = assignStatus;
   summary.spend_capacity = capacity;
   summary.left_to_spend = available;
+  summary.sweep_available = sweepAvailable;
   summary.pct_spent = capacity > 0 ? Math.round((spent / capacity) * 1000) / 10 : (spent > 0 ? 100 : 0);
   payload.summary = summary;
   payload.month_plan = {
     month: month,
     income_mode: income.income_mode,
     custom_amount: income.income_mode === 'custom' ? income.budgeted_income : null,
-    savings_amount: savings
+    savings_amount: planSavings,
+    fund_savings: fundSavings
   };
   return payload;
 }

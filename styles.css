@@ -533,6 +533,13 @@ button { user-select: none; cursor: pointer; }
 .fund-deposit-btn { background: var(--ink); color: #ffffff; border-color: var(--ink); }
 .fund-step-btn:active { transform: scale(0.95); }
 
+.fund-source-card {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+}
+#fund-adjust-modes { margin-bottom: 4px; }
 .quick-amounts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .quick-amount-btn {
   min-height: 44px;

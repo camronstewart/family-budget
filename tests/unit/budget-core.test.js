@@ -18,4 +18,10 @@ describe('available to spend', () => {
   it('subtracts savings once and does not also subtract category leftovers', () => {
     assert.equal(availableToSpend(4200, 400, 110.52), 3689.48);
   });
+
+  it('treats a sinking fund deposit as savings set aside for that month', () => {
+    const planSavings = 0;
+    const fundDeposit = 50;
+    assert.equal(availableToSpend(4200, planSavings + fundDeposit, 110.52), 4039.48);
+  });
 });

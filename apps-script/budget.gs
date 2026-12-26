@@ -2,7 +2,7 @@
  * Family Budget (Simple) — Core Budget & Transaction Actions
  * Actions: budget.get, tx.add, tx.update, tx.delete, target.save,
  *          rule.add, fund.save, fund.adjust, fund.delete (v2),
- *          tx.split, surplus.sweep (v3)
+ *          tx.split, surplus.sweep (v3), FundMoves ledger (v5)
  *
  * v3 conventions (existing Transactions columns, 100% backward compatible):
  *   - Income rows: category "Income", excluded = false. Never counted as spending.
@@ -11,6 +11,10 @@
  *     row whose dedupe_key = <original dedupe_key> + ":split2" (or "split:<tx_id>:2" for
  *     manual rows), so re-importing the same CSV still skips the original hash.
  *   - Surplus sweeps recorded in Settings.swept_months_json.
+ *   - Fund deposits, sweeps, saved-amount edits, returns, and deletes write
+ *     FundMoves rows. Month cells stay literal text such as 2026-12.
+ *     Positive amounts take money from that month; negative amounts return it.
+ *     Spending from a fund does not write a budget move.
  */
 
 function handleBudgetGet_(ss, req) {
@@ -172,12 +176,13 @@ function handleBudgetGet_(ss, req) {
   var unspentBudget = Math.max(0, roundCents_(totalTarget - totalSpent));
   var netSurplus = roundCents_(incomeTotal - totalSpent);
   var monthSweep = summarizeSweeps_(readSweeps_(ss), month);
-  // Sweepable = unspent budget for the month, minus what was already swept for it.
-  var sweepAvailable = Math.max(0, roundCents_(unspentBudget - monthSweep.total));
+  var fundSavings = monthFundBudgetTotal_(ss, month);
 
   var payload = {
     month: month,
     currency: currency,
+    fund_savings: fundSavings,
+    ledger_sweep_total: monthFundKindTotal_(ss, month, 'sweep'),
     summary: {
       total_target: totalTarget,
       total_spent: totalSpent,
@@ -188,7 +193,7 @@ function handleBudgetGet_(ss, req) {
       spent_total: totalSpent,
       net_surplus: netSurplus,
       unspent_budget: unspentBudget,
-      sweep_available: sweepAvailable
+      sweep_available: 0
     },
     income_total: incomeTotal,
     spent_total: totalSpent,
@@ -614,6 +619,7 @@ function writeFundRow_(sheet, rowIndex, f) {
 }
 
 function handleFundSave_(ss, req) {
+  var month = requireFundMonth_(req);
   var sheet = getSinkingSheet_(ss, true);
   var funds = readSinkingFunds_(ss);
   var id = String(req.id || '').trim();
@@ -624,11 +630,12 @@ function handleFundSave_(ss, req) {
   if (!name) throw makeError_('VALIDATION', 'Fund name is required');
   if (name.length > 60) name = name.slice(0, 60);
 
+  var previousSaved = existing ? existing.saved_amount : 0;
   var fund = {
     id: existing ? existing.id : 'sf-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8),
     name: name,
     goal_amount: req.goal_amount !== undefined ? parseNonNegative_(req.goal_amount, 'goal_amount') : (existing ? existing.goal_amount : 0),
-    saved_amount: req.saved_amount !== undefined ? parseNonNegative_(req.saved_amount, 'saved_amount') : (existing ? existing.saved_amount : 0),
+    saved_amount: req.saved_amount !== undefined ? parseNonNegative_(req.saved_amount, 'saved_amount') : previousSaved,
     monthly_target: req.monthly_target !== undefined ? parseNonNegative_(req.monthly_target, 'monthly_target') : (existing ? existing.monthly_target : 0),
     target_date: req.target_date !== undefined ? normalizeTargetDate_(req.target_date) : (existing ? existing.target_date : ''),
     icon: req.icon !== undefined ? String(req.icon || '').trim().slice(0, 20) : (existing ? existing.icon : 'piggy'),
@@ -636,40 +643,192 @@ function handleFundSave_(ss, req) {
   };
   if (!fund.icon) fund.icon = 'piggy';
 
+  var delta = roundCents_(fund.saved_amount - previousSaved);
+  if (delta > 0) assertMonthCanFund_(ss, month, delta);
+
   if (existing) {
     writeFundRow_(sheet, existing._row, fund);
   } else {
     sheet.appendRow([fund.id, fund.name, fund.goal_amount, fund.saved_amount, fund.monthly_target, fund.target_date, fund.icon, fund.updated_at]);
   }
+  if (delta !== 0) appendFundMove_(ss, month, fund.id, delta, existing ? 'save' : 'create');
   fund.pct = fund.goal_amount > 0 ? Math.min(100, Math.round((fund.saved_amount / fund.goal_amount) * 1000) / 10) : 0;
-  return { saved: true, created: !existing, fund: fund, sinking_funds: readSinkingFunds_(ss).map(publicFund_) };
+  return { saved: true, created: !existing, fund: fund, sinking_funds: readSinkingFunds_(ss).map(publicFund_), month: month };
+}
+
+function resolveFundAdjustKind_(req, delta) {
+  var kind = String(req.kind || req.mode || '').trim().toLowerCase();
+  if (kind === 'deposit' || kind === 'spend' || kind === 'return') return kind;
+  if (delta > 0) return 'deposit';
+  if (delta < 0) return 'spend';
+  return '';
 }
 
 function handleFundAdjust_(ss, req) {
   var id = String(req.id || '').trim();
   if (!id) throw makeError_('VALIDATION', 'id is required');
-  var delta = typeof req.delta === 'number' ? req.delta : parseAmount_(String(req.delta === undefined || req.delta === null ? '' : req.delta));
-  if (!isFinite(delta) || delta === 0) throw makeError_('VALIDATION', 'delta must be a non-zero number');
+  var rawAmount = req.amount !== undefined ? req.amount : req.delta;
+  var parsed = typeof rawAmount === 'number' ? rawAmount : parseAmount_(String(rawAmount === undefined || rawAmount === null ? '' : rawAmount));
+  if (!isFinite(parsed) || parsed === 0) throw makeError_('VALIDATION', 'amount must be a non-zero number');
+  var kind = resolveFundAdjustKind_(req, parsed);
+  var amount = roundCents_(Math.abs(parsed));
+  if (!(amount > 0) || !kind) throw makeError_('VALIDATION', 'amount must be greater than 0');
+
   var sheet = getSinkingSheet_(ss, false);
   if (!sheet) throw makeError_('NOT_FOUND', 'Sinking fund not found: ' + id);
   var fund = findFund_(readSinkingFunds_(ss), id);
   if (!fund) throw makeError_('NOT_FOUND', 'Sinking fund not found: ' + id);
 
-  fund.saved_amount = Math.max(0, roundCents_(fund.saved_amount + delta));
+  var month = '';
+  if (kind === 'deposit' || kind === 'return') month = requireFundMonth_(req);
+
+  if (kind === 'deposit') {
+    assertMonthCanFund_(ss, month, amount);
+    fund.saved_amount = roundCents_(fund.saved_amount + amount);
+    appendFundMove_(ss, month, fund.id, amount, 'deposit');
+  } else if (kind === 'return') {
+    if (amount - fund.saved_amount > 0.001) {
+      throw makeError_('VALIDATION', fund.name + ' has only ' + formatMoneyPlain_(fund.saved_amount) + ' saved.');
+    }
+    fund.saved_amount = roundCents_(fund.saved_amount - amount);
+    appendFundMove_(ss, month, fund.id, -amount, 'return');
+  } else {
+    if (amount - fund.saved_amount > 0.001) {
+      throw makeError_('VALIDATION', fund.name + ' has only ' + formatMoneyPlain_(fund.saved_amount) + ' saved.');
+    }
+    fund.saved_amount = roundCents_(fund.saved_amount - amount);
+  }
+
   fund.updated_at = nowIso_();
   writeFundRow_(sheet, fund._row, fund);
   fund.pct = fund.goal_amount > 0 ? Math.min(100, Math.round((fund.saved_amount / fund.goal_amount) * 1000) / 10) : 0;
-  return { adjusted: true, delta: roundCents_(delta), fund: publicFund_(fund), sinking_funds: readSinkingFunds_(ss).map(publicFund_) };
+  return {
+    adjusted: true,
+    kind: kind,
+    month: month,
+    delta: kind === 'deposit' ? amount : -amount,
+    fund: publicFund_(fund),
+    sinking_funds: readSinkingFunds_(ss).map(publicFund_)
+  };
 }
 
 function handleFundDelete_(ss, req) {
+  var month = requireFundMonth_(req);
   var id = String(req.id || '').trim();
   if (!id) throw makeError_('VALIDATION', 'id is required');
   var sheet = getSinkingSheet_(ss, false);
   var fund = sheet ? findFund_(readSinkingFunds_(ss), id) : null;
   if (!fund) throw makeError_('NOT_FOUND', 'Sinking fund not found: ' + id);
+  var returned = roundCents_(fund.saved_amount);
+  if (returned > 0) appendFundMove_(ss, month, fund.id, -returned, 'delete');
   sheet.deleteRow(fund._row);
-  return { deleted: true, id: id, sinking_funds: readSinkingFunds_(ss).map(publicFund_) };
+  return { deleted: true, id: id, returned: returned, month: month, sinking_funds: readSinkingFunds_(ss).map(publicFund_) };
+}
+
+// ── FundMoves ledger: month budget <-> sinking funds ───────────────────────
+
+var FUND_MOVE_HEADERS_ = ['id', 'month', 'fund_id', 'amount', 'kind', 'created_at'];
+
+function getFundMovesSheet_(ss, createIfMissing) {
+  var sheet = ss.getSheetByName('FundMoves');
+  if (!sheet && createIfMissing) {
+    sheet = ss.insertSheet('FundMoves');
+    sheet.getRange(1, 1, 1, FUND_MOVE_HEADERS_.length).setValues([FUND_MOVE_HEADERS_]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function readFundMonth_(val) {
+  if (val === null || val === undefined || val === '') return '';
+  if (Object.prototype.toString.call(val) === '[object Date]') {
+    if (isNaN(val.getTime())) return '';
+    return Utilities.formatDate(val, TZ, 'yyyy-MM');
+  }
+  if (typeof val === 'number' && isFinite(val) && val >= 20000 && val <= 80000) {
+    var serialDate = new Date(Date.UTC(1899, 11, 30) + Math.floor(val) * 86400000);
+    var sy = serialDate.getUTCFullYear();
+    var sm = serialDate.getUTCMonth() + 1;
+    return sy + '-' + (sm < 10 ? '0' : '') + sm;
+  }
+  var s = String(val).trim();
+  if (/^\d{4}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 7);
+  return '';
+}
+
+function requireFundMonth_(req) {
+  var month = normalizeMonth_(req && req.month);
+  if (!month) throw makeError_('VALIDATION', 'month (YYYY-MM) is required so the money comes from the month you are viewing');
+  return month;
+}
+
+function formatMoneyPlain_(n) {
+  var v = roundCents_(n);
+  return (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2);
+}
+
+function monthAvailableToSpend_(ss, month) {
+  return roundCents_(handleBudgetGet_(ss, { month: month }).summary.left_to_spend);
+}
+
+function assertMonthCanFund_(ss, month, amount) {
+  var available = monthAvailableToSpend_(ss, month);
+  if (roundCents_(amount) - available > 0.001) {
+    throw makeError_(
+      'VALIDATION',
+      month + ' has ' + formatMoneyPlain_(available) + ' available to spend. This would take ' + formatMoneyPlain_(amount) + ' from that month.'
+    );
+  }
+}
+
+function appendFundMove_(ss, month, fundId, amount, kind) {
+  var sheet = getFundMovesSheet_(ss, true);
+  var row = sheet.getLastRow() + 1;
+  var id = 'fm-' + Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+  sheet.getRange(row, 2, 1, 1).setNumberFormat('@');
+  sheet.getRange(row, 1, 1, 6).setValues([[
+    id, month, fundId, roundCents_(amount), kind, nowIso_()
+  ]]);
+}
+
+function readFundMoves_(ss) {
+  var sheet = getFundMovesSheet_(ss, false);
+  if (!sheet) return [];
+  var table = readTable_(sheet);
+  var out = [];
+  for (var i = 0; i < table.rows.length; i++) {
+    var row = table.rows[i];
+    var month = readFundMonth_(row.month);
+    if (!month) continue;
+    out.push({
+      id: String(row.id || ''),
+      month: month,
+      fund_id: String(row.fund_id || ''),
+      amount: roundCents_(row.amount),
+      kind: String(row.kind || ''),
+      created_at: String(row.created_at || '')
+    });
+  }
+  return out;
+}
+
+function monthFundBudgetTotal_(ss, month) {
+  var moves = readFundMoves_(ss);
+  var total = 0;
+  for (var i = 0; i < moves.length; i++) {
+    if (moves[i].month === month) total = roundCents_(total + moves[i].amount);
+  }
+  return total;
+}
+
+function monthFundKindTotal_(ss, month, kind) {
+  var moves = readFundMoves_(ss);
+  var total = 0;
+  for (var i = 0; i < moves.length; i++) {
+    if (moves[i].month === month && moves[i].kind === kind) total = roundCents_(total + moves[i].amount);
+  }
+  return total;
 }
 
 // ── v3: Income / excluded helpers ───────────────────────────────────────────
@@ -872,11 +1031,24 @@ function handleSurplusSweep_(ss, req) {
   var now = nowIso_();
   var total = 0;
   for (var m = 0; m < merged.length; m++) {
-    var fund = findFund_(funds, merged[m].fund_id);
-    fund.saved_amount = roundCents_(Math.max(0, fund.saved_amount) + merged[m].amount);
+    total = roundCents_(total + merged[m].amount);
+  }
+
+  var budget = handleBudgetGet_(ss, { month: month });
+  var sweepAvailable = roundCents_(budget.summary.sweep_available);
+  if (total - sweepAvailable > 0.001) {
+    throw makeError_(
+      'VALIDATION',
+      month + ' has ' + formatMoneyPlain_(sweepAvailable) + ' available to sweep. This sweep would take ' + formatMoneyPlain_(total) + ' from that month.'
+    );
+  }
+
+  for (var w = 0; w < merged.length; w++) {
+    var fund = findFund_(funds, merged[w].fund_id);
+    fund.saved_amount = roundCents_(Math.max(0, fund.saved_amount) + merged[w].amount);
     fund.updated_at = now;
     writeFundRow_(sheet, fund._row, fund);
-    total = roundCents_(total + merged[m].amount);
+    appendFundMove_(ss, month, fund.id, merged[w].amount, 'sweep');
   }
 
   var sweeps = readSweeps_(ss);
