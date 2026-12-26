@@ -30,8 +30,15 @@ var FALLBACK_CATEGORY_RULES_ = [
   { pattern: 'Grocery|Market|Supercenter|Costco|Walmart|Kroger', category: 'Groceries' },
   { pattern: 'Restaurant|Cafe|Coffee|Pizza|Burger|Grill|Chipotle', category: 'Dining' },
   { pattern: 'Fuel|Gas|Shell|Chevron|Exxon|Auto', category: 'Gas & Auto' },
-  { pattern: 'Rent|Mortgage|Utility|Electric|Water|Insurance|Internet', category: 'Bills & Home' },
-  { pattern: 'Amazon|Target|Clothing|Pharmacy|Store', category: 'Shopping & Family' },
+  { pattern: 'Rent|Mortgage', category: 'Bills & Home' },
+  { pattern: 'Dental|Dentist|Doctor|Hospital|Clinic|Pharmacy|Medical', category: 'Medical' },
+  { pattern: 'Utility|Electric|Water Bill|Sewer|Internet|Gas Utility|Natural Gas|Enbridge|Spanish Fork|Spanish Fk', category: 'Utilities' },
+  { pattern: 'Insurance|Lif Ins|Life Ins|Ins Paymt', category: 'Insurance' },
+  { pattern: 'Student Loan|Student Ln|Dept Education|Loan Payment', category: 'Debt' },
+  { pattern: 'Netflix|Spotify|Hulu|Subscription|YouTubeTV|Porkbun|Grok', category: 'Subscriptions' },
+  { pattern: '\\b(Clothing|Shoe Store|Nike|Old Navy|Anthropologie|XeroShoes|Carters|Macys)\\b', category: 'Clothing' },
+  { pattern: 'Gift Shop|Holiday|Christmas Gift', category: 'Gifts & Holidays' },
+  { pattern: 'Amazon|Target|Store', category: 'Shopping & Family' },
   { pattern: 'Hotel|Airline|Flight|Cinema|Movie|Park|Zoo', category: 'Fun & Trips' },
   { pattern: '.', category: 'Giving & Misc' }
 ];
@@ -121,18 +128,31 @@ function handleCsvImport_(ss, req) {
     var storedAmount = 0;
     var isIncome = false;
 
+    var isRefund = false;
     if (row.rawAmount > 0) {
       // Positive inflow: paycheck / income credit vs transfer / savings move / refund / reimbursement
       storedAmount = roundCents_(row.rawAmount);
       var inflowMatch = classifyDescription_(row.desc, rules);
       var blockedByExclusion = inflowMatch.exclude && inflowMatch.exclude_reason !== 'income_or_credit';
       var fromChecking = !row.source || row.source === 'fold_csv';
-      if (fromChecking && !blockedByExclusion && matchesIncomeRule_(row.desc, incomeRules)) {
+      if (blockedByExclusion) {
+        isExcluded = true;
+        excludeReason = inflowMatch.exclude_reason || 'excluded';
+        category = 'Excluded';
+      } else if (fromChecking && matchesIncomeRule_(row.desc, incomeRules)) {
         isIncome = true;
         category = INCOME_CATEGORY_;
+      } else if (looksLikeCashbackDesc_(row.desc) || CARD_PAYMENT_DESC_RE_.test(row.desc)) {
+        isExcluded = true;
+        excludeReason = looksLikeCashbackDesc_(row.desc) ? 'income_or_credit' : 'card_payoff';
+        category = 'Excluded';
+      } else if (row.refund === true || looksLikeRefundDesc_(row.desc)) {
+        isRefund = true;
+        category = refundCategoryForDesc_(ss, row.desc, rules);
+        excludeReason = REFUND_REASON_;
       } else {
         isExcluded = true;
-        excludeReason = blockedByExclusion ? (inflowMatch.exclude_reason || 'excluded') : 'income_or_credit';
+        excludeReason = 'income_or_credit';
         category = 'Excluded';
       }
     } else if (row.rawAmount === 0) {
@@ -142,7 +162,7 @@ function handleCsvImport_(ss, req) {
       storedAmount = 0;
     } else {
       storedAmount = roundCents_(Math.abs(row.rawAmount));
-      var matched = classifyDescription_(row.desc, rules);
+      var matched = classifyImportedSpend_(ss, row.desc, rules);
       category = matched.category;
       isExcluded = !!matched.exclude;
       excludeReason = matched.exclude_reason || '';
@@ -167,6 +187,9 @@ function handleCsvImport_(ss, req) {
     monthsMap[month] = true;
     if (isIncome) {
       importedIncome++;
+    } else if (isRefund) {
+      imported++;
+      byCategory[category] = (byCategory[category] || 0) + 1;
     } else if (isExcluded) {
       excluded++;
       excludedByReason[excludeReason || 'excluded'] = (excludedByReason[excludeReason || 'excluded'] || 0) + 1;
@@ -232,14 +255,7 @@ function matchesIncomeRule_(desc, compiledIncomeRules) {
   return false;
 }
 
-function loadCategoryRules_(ss) {
-  var settings = readSettingsMap_(ss);
-  var raw = settings.category_rules_json;
-  var parsed = null;
-  if (raw) {
-    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
-  }
-  var list = (Array.isArray(parsed) && parsed.length) ? parsed : FALLBACK_CATEGORY_RULES_;
+function compileRuleList_(list) {
   var compiled = [];
   for (var i = 0; i < list.length; i++) {
     var item = list[i];
@@ -249,13 +265,53 @@ function loadCategoryRules_(ss) {
         regex: new RegExp(item.pattern, 'i'),
         category: String(item.category || 'Giving & Misc'),
         exclude: !!item.exclude,
-        exclude_reason: String(item.exclude_reason || '')
+        exclude_reason: String(item.exclude_reason || ''),
+        learned: !!item.learned
       });
     } catch (e) {
       // Skip malformed regex rule safely
     }
   }
   return compiled;
+}
+
+function builtinNewCategoryRules_() {
+  return [
+    { pattern: 'Dental|Dentist|Doctor|Hospital|Clinic|Pharmacy|Medical|Urgent Care', category: 'Medical' },
+    { pattern: 'City Utilities|Utility|Electric|Water Bill|Sewer|Internet|Gas Utility|Natural Gas|Gas Bill|Enbridge|Spanish Fork|Spanish Fk', category: 'Utilities' },
+    { pattern: 'Insurance|Lif Ins|Life Ins|Ins Paymt|Ins Payment', category: 'Insurance' },
+    { pattern: 'Student Loan|Student Ln|Dept Education|Loan Payment|Debt Payment', category: 'Debt' },
+    { pattern: 'Netflix|Spotify|Hulu|Disney|Subscription|Domain|YouTubeTV|YouTube TV|Porkbun|Grok|XAI', category: 'Subscriptions' },
+    { pattern: '\\b(Clothing|Shoe Store|Nike|Old Navy|Nordstrom|Anthropologie|XeroShoes|SHOPXEROSHOES|Carters|Macys|QforQuinn|Salt and Hart)\\b', category: 'Clothing' },
+    { pattern: 'Gift Shop|Holiday Gift|Christmas Gift|Gifts', category: 'Gifts & Holidays' }
+  ];
+}
+
+function loadCategoryRules_(ss) {
+  var settings = readSettingsMap_(ss);
+  var raw = settings.category_rules_json;
+  var parsed = null;
+  if (raw) {
+    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+  }
+  var userList = (Array.isArray(parsed) && parsed.length) ? parsed : [];
+  var exclusions = [];
+  var learned = [];
+  var rest = [];
+  var source = userList.length ? userList : FALLBACK_CATEGORY_RULES_;
+  for (var i = 0; i < source.length; i++) {
+    var item = source[i];
+    if (!item) continue;
+    if (item.exclude) exclusions.push(item);
+    else if (item.learned) learned.push(item);
+    else rest.push(item);
+  }
+  if (!userList.length) {
+    return compileRuleList_(exclusions.concat(builtinNewCategoryRules_()).concat(rest));
+  }
+  // Keep household exclusion and learned merchant rules first. Built-in
+  // new-category matches then win over older generic category rules.
+  return compileRuleList_(exclusions.concat(learned).concat(builtinNewCategoryRules_()).concat(rest));
 }
 
 function classifyDescription_(desc, compiledRules) {
@@ -383,9 +439,21 @@ function parseCapitalOneCsv_(matrix, header) {
     if (!isFinite(debit)) debit = 0;
     if (!isFinite(credit)) credit = 0;
 
-    var isPaymentOrCredit = (Math.abs(debit) === 0) || (creditRaw !== '' && Math.abs(credit) > 0) ||
-      CARD_PAYMENT_DESC_RE_.test(desc);
-    if (isPaymentOrCredit) {
+    var isPayment = CARD_PAYMENT_DESC_RE_.test(desc);
+    var isCredit = (creditRaw !== '' && Math.abs(credit) > 0) && Math.abs(debit) === 0;
+    if (isPayment) {
+      ignored++;
+      continue;
+    }
+    if (isCredit) {
+      if (looksLikeCashbackDesc_(desc) || !looksLikeRefundDesc_(desc)) {
+        ignored++;
+        continue;
+      }
+      rows.push({ date: date, desc: desc, rawAmount: Math.abs(credit), source: 'capone_csv', refund: true });
+      continue;
+    }
+    if (Math.abs(debit) === 0) {
       ignored++;
       continue;
     }
@@ -436,9 +504,10 @@ function parseFoldCardCsv_(matrix, header) {
   for (var c = 0; c < candidates.length; c++) {
     var row = candidates[c];
     if (row.status && CARD_SKIP_STATUS_RE_.test(row.status)) { ignored++; continue; }
-    if (row.type && CARD_SKIP_TYPE_RE_.test(row.type)) { ignored++; continue; }
     if (CARD_PAYMENT_DESC_RE_.test(row.desc)) { ignored++; continue; }
+    if (looksLikeCashbackDesc_(row.desc)) { ignored++; continue; }
 
+    var typeIsRefund = row.type && /refund|reversal|credit/i.test(row.type) && !/payment|cashback|reward/i.test(row.type);
     var expense = 0;
     if (row.fromDebitCredit) {
       // Debit/Credit columns: positive debit = expense, credit = payment/refund
@@ -449,9 +518,17 @@ function parseFoldCardCsv_(matrix, header) {
     } else {
       // Positive-debit convention: positive = expense
       expense = row.amount;
-      if (CARD_CREDIT_DESC_RE_.test(row.desc)) { ignored++; continue; }
+      if (CARD_CREDIT_DESC_RE_.test(row.desc) && !looksLikeRefundDesc_(row.desc) && !typeIsRefund) { ignored++; continue; }
     }
-    if (expense <= 0) { ignored++; continue; }
+    if (expense <= 0) {
+      if (looksLikeRefundDesc_(row.desc) || typeIsRefund) {
+        rows.push({ date: row.date, desc: row.desc, rawAmount: Math.abs(row.amount || expense), source: 'fold_card_csv', refund: true });
+        continue;
+      }
+      ignored++;
+      continue;
+    }
+    if (row.type && CARD_SKIP_TYPE_RE_.test(row.type) && !typeIsRefund) { ignored++; continue; }
     rows.push({ date: row.date, desc: row.desc, rawAmount: -Math.abs(expense), source: 'fold_card_csv' });
   }
   return { rows: rows, ignored: ignored };

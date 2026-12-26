@@ -107,7 +107,9 @@
         </div>
       </section>
 
+      <button id="btn-review-moves" class="review-banner" type="button" hidden></button>
       <button id="btn-review-excluded" class="review-banner" type="button" hidden></button>
+      <button id="btn-view-excluded" class="view-excluded-btn" type="button" hidden></button>
 
       <section class="section" aria-labelledby="buckets-heading">
         <div class="section-head">
@@ -219,6 +221,13 @@
         <button type="button" class="icon-btn sheet-close" data-close="sheet-tx" aria-label="Close">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
+      </div>
+
+      <div id="tx-refund-box" class="refund-box" hidden>
+        <p class="assign-help">This credit can count as a purchase refund. It will reduce spending in the category you pick and will not count as income.</p>
+        <span class="field-label">Refund category</span>
+        <div id="tx-refund-pills" class="pill-grid" role="radiogroup" aria-label="Refund category"></div>
+        <button id="btn-mark-refund" type="button" class="action-btn action-primary full-width">Mark as refund</button>
       </div>
 
       <div class="field">
@@ -594,6 +603,43 @@
       </section>
       <p id="setup-error" class="inline-error" role="alert" hidden></p>
       <button id="btn-save-allocations" class="action-btn action-primary full-width" type="button">Save allocations</button>
+    </main>
+  </div>
+
+  <div id="moves-view" class="savings-shell" hidden>
+    <header class="topbar savings-topbar">
+      <button id="btn-moves-back" class="icon-btn" type="button" aria-label="Back to budget">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <h1 class="month-title">Review moves</h1>
+      <span class="icon-btn" aria-hidden="true"></span>
+    </header>
+    <main class="content">
+      <p id="moves-month-label" class="assign-help"></p>
+      <p id="moves-help" class="assign-help">Clear matches are selected. Uncheck any you want to leave. Nothing moves until you tap Apply.</p>
+      <div id="moves-pending" class="inline-alert" role="status" hidden></div>
+      <div id="moves-pending-list" class="surface-list" hidden></div>
+      <div id="moves-groups"></div>
+      <div id="moves-empty" class="empty-state" hidden>
+        <p class="empty-title">No moves to review</p>
+        <p class="empty-copy">This month has no suggested category moves.</p>
+      </div>
+      <div id="moves-apply-bar" class="moves-apply-bar">
+        <div id="moves-target-field" class="field">
+          <span class="field-label">Targets for this month</span>
+          <div id="moves-target-mode" class="segmented" role="radiogroup" aria-label="Target handling">
+            <button type="button" class="seg-btn is-active" data-move-targets="yes" role="radio" aria-checked="true">Move targets with the transactions</button>
+            <button type="button" class="seg-btn" data-move-targets="no" role="radio" aria-checked="false">Keep targets as they are</button>
+          </div>
+        </div>
+        <div id="moves-preview" class="deposit-summary" hidden>
+          <div id="moves-preview-rows"></div>
+        </div>
+        <p id="moves-summary" class="assign-help tabular" role="status"></p>
+        <p id="moves-error" class="inline-error" role="alert" hidden></p>
+        <button id="btn-finish-moves" class="action-btn action-primary full-width" type="button" hidden>Finish unfinished move</button>
+        <button id="btn-apply-moves" class="action-btn action-primary full-width" type="button">Apply moves</button>
+      </div>
     </main>
   </div>
 

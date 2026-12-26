@@ -9,7 +9,7 @@ test('iPhone WebKit installs the versioned shell cache and keeps the session', a
   await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   const keys = await page.evaluate(() => caches.keys());
-  expect(keys).toContain('family-budget-shell-v9');
+  expect(keys).toContain('family-budget-shell-v12');
   await page.reload();
   await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
   expect(await page.evaluate(() => localStorage.getItem('fb_session_v1'))).toBe('test-session');

@@ -62,7 +62,8 @@ function handleBudgetGet_(ss, req) {
 
   for (var j = 0; j < allCats.length; j++) {
     var catName = allCats[j];
-    var base = defaultsByCat[catName] || { category: catName, target: 0, sort_order: 99, color: '#475569', icon: '' };
+    var meta = spendingCategoryMeta_(catName);
+    var base = defaultsByCat[catName] || { category: catName, target: 0, sort_order: meta ? meta.sort_order : 99, color: meta ? meta.color : '#475569', icon: '' };
     var ov = overridesByCat[catName];
     var bucket = {
       category: catName,
@@ -77,6 +78,7 @@ function handleBudgetGet_(ss, req) {
     bucketMap[catName] = bucket;
     bucketList.push(bucket);
   }
+  mergeCanonicalBuckets_(bucketMap, bucketList, defaultsByCat, overridesByCat);
 
   // 2. Read Transactions for selected month + collect available months
   var txTable = readTable_(getTab_(ss, 'Transactions'));
@@ -108,6 +110,8 @@ function handleBudgetGet_(ss, req) {
     var amt = roundCents_(tr.amount);
     var txCat = String(tr.category || 'Giving & Misc').trim() || 'Giving & Misc';
     var isIncome = isIncomeCategory_(txCat);
+    var excludeReason = String(tr.exclude_reason || '');
+    var isRefund = !isExcluded && isRefundReason_(excludeReason);
     var dedupeKey = String(tr.dedupe_key || '');
     var txObj = {
       tx_id: String(tr.tx_id || ''),
@@ -118,8 +122,8 @@ function handleBudgetGet_(ss, req) {
       category: txCat,
       source: String(tr.source || 'manual'),
       excluded: isExcluded,
-      exclude_reason: String(tr.exclude_reason || ''),
-      type: isIncome ? 'income' : 'expense',
+      exclude_reason: excludeReason,
+      type: isIncome ? 'income' : (isRefund ? 'refund' : 'expense'),
       is_split: dedupeKey.indexOf(':split') !== -1 || dedupeKey.indexOf('split:') === 0,
       direction: txDirectionFromKey_(dedupeKey),
       fund_id: fundLinkByTx[String(tr.tx_id || '')] ? fundLinkByTx[String(tr.tx_id || '')].fund_id : '',
@@ -139,12 +143,13 @@ function handleBudgetGet_(ss, req) {
     }
 
     if (!bucketMap[txCat]) {
+      var extraMeta = spendingCategoryMeta_(txCat);
       var extra = {
         category: txCat,
         target: 0,
         has_month_override: false,
-        sort_order: 99,
-        color: '#64748b',
+        sort_order: extraMeta ? extraMeta.sort_order : 99,
+        color: extraMeta ? extraMeta.color : '#64748b',
         icon: '',
         spent: 0,
         tx_count: 0
@@ -152,7 +157,7 @@ function handleBudgetGet_(ss, req) {
       bucketMap[txCat] = extra;
       bucketList.push(extra);
     }
-    bucketMap[txCat].spent = roundCents_(bucketMap[txCat].spent + amt);
+    bucketMap[txCat].spent = roundCents_(bucketMap[txCat].spent + (isRefund ? -amt : amt));
     bucketMap[txCat].tx_count += 1;
   }
 
@@ -217,7 +222,8 @@ function handleBudgetGet_(ss, req) {
     today: todayMt_()
   };
   payload = attachMonthIncome_(ss, payload);
-  return attachSavingsToBudget_(ss, payload);
+  payload = attachSavingsToBudget_(ss, payload);
+  return attachCategoryReview_(ss, payload);
 }
 
 function handleTxAdd_(ss, req) {
@@ -291,13 +297,23 @@ function handleTxUpdate_(ss, req) {
   var wasExcluded = isExcludedCell_(found.excluded);
   var excluded = req.excluded !== undefined ? isTruthy_(req.excluded) : wasExcluded;
   var excludeReason = req.exclude_reason !== undefined ? String(req.exclude_reason) : String(found.exclude_reason || '');
-  if (req.excluded !== undefined) {
+  var markingRefund = isTruthy_(req.mark_refund) || isTruthy_(req.refund);
+  if (markingRefund) {
+    assertCanMarkRefund_(found, category);
+    excluded = false;
+    excludeReason = REFUND_REASON_;
+    if (!category || category.toLowerCase() === 'excluded' || isIncomeCategory_(category)) {
+      throw makeError_('VALIDATION', 'Choose a spending category for this refund');
+    }
+  } else if (req.excluded !== undefined) {
     if (excluded && !wasExcluded && req.exclude_reason === undefined) excludeReason = 'user_excluded';
     if (!excluded) {
       excludeReason = '';
       // Restoring an import-excluded inflow/transfer that has no real category.
       if (category.toLowerCase() === 'excluded') category = 'Giving & Misc';
     }
+  } else if (isRefundReason_(excludeReason) && req.category !== undefined) {
+    excluded = false;
   }
 
   if (requestedFundId) {
@@ -356,12 +372,18 @@ function handleTxUpdate_(ss, req) {
       source: String(found.source || 'manual'),
       excluded: excluded,
       exclude_reason: excludeReason,
-      type: isIncomeCategory_(category) ? 'income' : 'expense',
+      type: isIncomeCategory_(category) ? 'income' : (isRefundReason_(excludeReason) && !excluded ? 'refund' : 'expense'),
       fund_id: requestedFundId || '',
       created_at: String(found.created_at || now),
       updated_at: now
     }
   };
+
+  if (!requestedFundId && req.category !== undefined && String(found.category || '') !== category) {
+    recordCategoryEdit_(ss, txId, category);
+  } else if (markingRefund) {
+    recordCategoryEdit_(ss, txId, category);
+  }
 
   if (requestedFundId) {
     var applied = applyFundCategorization_(ss, {
@@ -439,8 +461,9 @@ function handleTargetSave_(ss, req) {
   }
 
   var now = nowIso_();
-  var sortOrder = existing ? Number(existing.sort_order || 99) : (defaultMeta ? Number(defaultMeta.sort_order || 99) : table.rows.length + 1);
-  var color = existing ? String(existing.color || '#475569') : (defaultMeta ? String(defaultMeta.color || '#475569') : '#475569');
+  var meta = spendingCategoryMeta_(category);
+  var sortOrder = meta ? meta.sort_order : (existing ? Number(existing.sort_order || 99) : (defaultMeta ? Number(defaultMeta.sort_order || 99) : table.rows.length + 1));
+  var color = existing ? String(existing.color || (meta && meta.color) || '#475569') : (defaultMeta ? String(defaultMeta.color || (meta && meta.color) || '#475569') : ((meta && meta.color) || '#475569'));
   var icon = existing ? String(existing.icon || '') : (defaultMeta ? String(defaultMeta.icon || '') : '');
   var values = [monthKey, category, targetAmount, sortOrder, color, icon, now];
 
@@ -835,7 +858,46 @@ function requireFundMonth_(req) {
 
 function formatMoneyPlain_(n) {
   var v = roundCents_(n);
-  return (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2);
+  var sign = v < 0 ? '-' : '';
+  var parts = Math.abs(v).toFixed(2).split('.');
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return sign + '$' + parts[0] + '.' + parts[1];
+}
+
+function assertCanMarkRefund_(row, category) {
+  var reason = String(row.exclude_reason || '').trim().toLowerCase();
+  var desc = String(row.description || '');
+  var direction = txDirectionFromKey_(row.dedupe_key);
+  if (reason === 'user_excluded') {
+    throw makeError_('VALIDATION', 'This transaction was excluded by you. Restore it first if it should count.');
+  }
+  if (reason === 'card_payoff' || reason === 'internal_transfer' || reason === 'savings_investment' || reason === 'sinking_fund' || reason === 'loan_disbursement') {
+    throw makeError_('VALIDATION', 'Card payments, transfers, savings moves, and loan deposits are not refunds');
+  }
+  if (isIncomeCategory_(row.category) || isIncomeCategory_(category)) {
+    throw makeError_('VALIDATION', 'Income is not a refund');
+  }
+  if (looksLikeCashbackDesc_(desc)) {
+    throw makeError_('VALIDATION', 'Cashback and rewards are not purchase refunds');
+  }
+  if (direction === 'out') {
+    throw makeError_('VALIDATION', 'Only an incoming credit can be marked as a refund');
+  }
+  if (!canMarkRefundRow_({
+    tx_id: row.tx_id,
+    description: row.description,
+    amount: row.amount,
+    category: row.category,
+    excluded: row.excluded,
+    exclude_reason: row.exclude_reason,
+    dedupe_key: row.dedupe_key,
+    direction: direction
+  })) {
+    throw makeError_('VALIDATION', 'Only a genuine incoming purchase refund can be marked as a refund');
+  }
+  if (!category || !isSpendingCategory_(category)) {
+    throw makeError_('VALIDATION', 'Choose a spending category for this refund');
+  }
 }
 
 function monthAvailableToSpend_(ss, month) {

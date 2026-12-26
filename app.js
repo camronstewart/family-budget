@@ -10,6 +10,7 @@
     data: null,
     filterCategory: '',
     filterExcluded: false,
+    filterNeedsReview: false,
     logSelectedCategory: '',
     editingTx: null,
     deleteConfirmArmed: false,
@@ -33,7 +34,12 @@
     savingsAccountId: 'm1_hysa',
     fundAccountId: '',
     txSelectedFundId: '',
-    pendingFundMatch: null
+    pendingFundMatch: null,
+    moveSelected: {},
+    moveTargets: true,
+    moveRequestId: '',
+    applyingMoves: false,
+    refundCategory: ''
   };
 
   const SAVINGS_ACCOUNTS = [
@@ -45,6 +51,8 @@
 
   const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
   const isIncomeTx = (tx) => !!tx && (tx.type === 'income' || String(tx.category || '').toLowerCase() === 'income');
+  const isRefundTx = (tx) => !!tx && (tx.type === 'refund' || String(tx.exclude_reason || '').toLowerCase() === 'refund') && tx.excluded !== true;
+  const needsReviewTx = (tx) => !!tx && tx.excluded === true && String(tx.exclude_reason || '').toLowerCase().indexOf('needs review:') === 0;
   const spendingBuckets = (buckets) => (buckets || []).filter((b) => String(b.category || '').toLowerCase() !== 'income' && String(b.category || '').toLowerCase() !== 'excluded');
 
   const CATEGORY_ICONS = {
@@ -54,7 +62,14 @@
     'Bills & Home': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg>',
     'Shopping & Family': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
     'Fun & Trips': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
-    'Giving & Misc': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>'
+    'Giving & Misc': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
+    'Medical': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    'Utilities': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
+    'Insurance': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>',
+    'Debt': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/></svg>',
+    'Subscriptions': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h5"/></svg>',
+    'Clothing': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4l3 3 3-3 4 3-2 3v10H7V10L5 7l4-3z"/></svg>',
+    'Gifts & Holidays': '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/></svg>'
   };
 
   const DEFAULT_ICON = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>';
@@ -66,8 +81,17 @@
 
   function formatMoney(n, forceCents) {
     const num = Number(n || 0);
-    if (forceCents || Math.abs(num % 1) > 0.001) return fmtCents.format(num);
-    return fmtWhole.format(num);
+    const safe = Object.is(num, -0) || Math.abs(num) < 0.0000001 ? 0 : num;
+    if (forceCents || Math.abs(safe % 1) > 0.001) return fmtCents.format(safe);
+    return fmtWhole.format(safe);
+  }
+
+  function applyBudgetData(data) {
+    if (!data) return;
+    state.data = data;
+    if (data.month) state.month = data.month;
+    $('app-view').classList.remove('is-unloaded');
+    renderAll();
   }
 
   function currentMonthLocal() {
@@ -231,12 +255,14 @@
     renderPace();
     renderIncomePlan();
     renderSweepRow();
+    renderMoveReview();
     renderExcludedReview();
     renderBuckets(state.data.buckets || []);
     renderSinkingFunds(state.data.sinking_funds || []);
     renderTransactions(state.data.transactions || []);
     if (state.view === 'savings') renderSavingsOverview();
     if (state.view === 'savings-setup') renderSavingsSetup(false);
+    if (state.view === 'moves') renderMovesScreen();
   }
 
   function renderHero(summary) {
@@ -296,6 +322,7 @@
       mainBtn.setAttribute('aria-pressed', state.filterCategory === b.category ? 'true' : 'false');
       mainBtn.addEventListener('click', () => {
         state.filterExcluded = false;
+        state.filterNeedsReview = false;
         state.filterCategory = state.filterCategory === b.category ? '' : b.category;
         renderBuckets(state.data.buckets || []);
         renderTransactions(state.data.transactions || []);
@@ -354,7 +381,10 @@
 
   function renderTransactions(allTxs) {
     const chip = $('btn-clear-filter');
-    if (state.filterExcluded) {
+    if (state.filterNeedsReview) {
+      $('filter-chip-label').textContent = 'Needs review';
+      chip.hidden = false;
+    } else if (state.filterExcluded) {
       $('filter-chip-label').textContent = 'Excluded';
       chip.hidden = false;
     } else if (state.filterCategory) {
@@ -364,11 +394,13 @@
       chip.hidden = true;
     }
 
-    const filtered = state.filterExcluded
-      ? allTxs.filter((t) => t.excluded === true)
-      : (state.filterCategory
-        ? allTxs.filter((t) => t.category === state.filterCategory)
-        : allTxs);
+    const filtered = state.filterNeedsReview
+      ? allTxs.filter(needsReviewTx)
+      : (state.filterExcluded
+        ? allTxs.filter((t) => t.excluded === true)
+        : (state.filterCategory
+          ? allTxs.filter((t) => t.category === state.filterCategory)
+          : allTxs));
 
     const listEl = $('tx-list');
     const emptyEl = $('tx-empty');
@@ -384,10 +416,11 @@
 
     for (const tx of filtered) {
       const income = isIncomeTx(tx);
+      const refund = isRefundTx(tx);
       const excluded = tx.excluded === true;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'tx-row' + (excluded ? ' is-excluded' : '') + (income ? ' is-income' : '');
+      btn.className = 'tx-row' + (excluded ? ' is-excluded' : '') + (income ? ' is-income' : '') + (refund ? ' is-refund' : '');
       btn.addEventListener('click', () => openTxSheet(tx));
 
       const info = document.createElement('span');
@@ -406,6 +439,12 @@
       pill.className = 'tx-cat-pill' + (income ? ' tx-income-pill' : '');
       pill.textContent = income ? 'Income' : tx.category;
       meta.append(dateSpan, pill);
+      if (refund) {
+        const rfPill = document.createElement('span');
+        rfPill.className = 'tx-cat-pill tx-refund-pill';
+        rfPill.textContent = 'Refund';
+        meta.appendChild(rfPill);
+      }
       if (excluded) {
         const exPill = document.createElement('span');
         exPill.className = 'tx-cat-pill tx-excluded-pill';
@@ -422,8 +461,8 @@
       info.append(desc, meta);
 
       const amt = document.createElement('span');
-      amt.className = 'tx-amount tabular' + (income ? ' is-income' : '');
-      amt.textContent = (income ? '+' : '') + formatMoney(tx.amount, true);
+      amt.className = 'tx-amount tabular' + (income || refund ? ' is-income' : '');
+      amt.textContent = (income ? '+' : (refund ? '−' : '')) + formatMoney(tx.amount, true);
 
       btn.append(info, amt);
       listEl.appendChild(btn);
@@ -544,7 +583,7 @@
     state.deleteConfirmArmed = false;
     state.txSelectedCategory = tx.category;
     $('sheet-tx-title').textContent = tx.description || tx.category;
-    $('sheet-tx-sub').textContent = formatShortDate(tx.date) + ' · ' + formatMoney(tx.amount, true) + (tx.excluded ? ' · ' + excludeReasonLabel(tx.exclude_reason) : '');
+    $('sheet-tx-sub').textContent = formatShortDate(tx.date) + ' · ' + (isRefundTx(tx) ? 'Refund ' : '') + formatMoney(tx.amount, true) + (tx.excluded ? ' · ' + excludeReasonLabel(tx.exclude_reason) : '');
 
     const delBtn = $('btn-delete-tx');
     delBtn.textContent = 'Delete transaction';
@@ -565,6 +604,7 @@
     state.pendingFundMatch = null;
     $('tx-match-choice').hidden = true;
     $('btn-undo-fund-tx').hidden = !tx.fund_id;
+    renderRefundBox(tx);
 
     const buckets = spendingBuckets((state.data && state.data.buckets) || []);
     const pick = async (newCat) => {
@@ -1307,23 +1347,60 @@
       savings_investment: 'Savings move',
       income_or_credit: 'Credit or refund',
       reimbursed_homeschool: 'Reimbursed',
+      loan_disbursement: 'Loan deposit',
+      sinking_fund: 'Sinking fund',
+      refund: 'Refund',
       manual: 'Excluded'
     };
+    if (String(reason || '').toLowerCase().indexOf('needs review:') === 0) return 'Needs review';
     return map[reason] || (reason ? String(reason).replace(/_/g, ' ') : 'Excluded');
+  }
+
+  function pendingMove() {
+    return (state.data && state.data.pending_move) || null;
+  }
+
+  function renderMoveReview() {
+    const pending = pendingMove();
+    const count = Number((state.data && state.data.move_suggestion_count) || ((state.data && state.data.move_suggestions) || []).length || 0);
+    const btn = $('btn-review-moves');
+    if (pending) {
+      btn.hidden = false;
+      btn.textContent = 'A category move didn\'t finish';
+      return;
+    }
+    if (!count) {
+      btn.hidden = true;
+      return;
+    }
+    btn.hidden = false;
+    btn.textContent = count === 1
+      ? '1 transaction can move to a new category'
+      : count + ' transactions can move to new categories';
   }
 
   function renderExcludedReview() {
     const txs = (state.data && state.data.transactions) || [];
     const excluded = txs.filter((t) => t.excluded === true);
+    const needs = txs.filter(needsReviewTx);
     const btn = $('btn-review-excluded');
-    if (!excluded.length) {
+    const viewBtn = $('btn-view-excluded');
+    if (!needs.length) {
       btn.hidden = true;
-      return;
+    } else {
+      btn.hidden = false;
+      btn.textContent = needs.length === 1
+        ? '1 transaction needs review'
+        : needs.length + ' transactions need review';
     }
-    btn.hidden = false;
-    btn.textContent = excluded.length === 1
-      ? '1 excluded transaction · Review and restore'
-      : excluded.length + ' excluded transactions · Review and restore';
+    if (!excluded.length) {
+      viewBtn.hidden = true;
+    } else {
+      viewBtn.hidden = false;
+      viewBtn.textContent = excluded.length === 1
+        ? '1 excluded transaction · View'
+        : excluded.length + ' excluded transactions · View';
+    }
   }
 
   function renderIncomePlan() {
@@ -1412,11 +1489,12 @@
     btn.disabled = true;
     btn.textContent = 'Saving…';
     try {
-      await api('income.save', payload);
+      const saved = await api('income.save', payload);
       $('sheet-income').close();
+      if (saved && saved.summary) applyBudgetData(saved);
+      else await loadBudget();
       const savedAmt = state.incomeMode === 'custom' ? payload.custom_amount : (summaryOf().received_income || 0);
       showToast('Saved ' + formatMonthLabel(state.month) + ' income (' + formatMoney(state.incomeMode === 'custom' ? payload.custom_amount : savedAmt) + ')');
-      await loadBudget();
     } catch (err) {
       errEl.textContent = err.message || 'Could not save income.';
       errEl.hidden = false;
@@ -1428,9 +1506,10 @@
 
   async function useActualIncome() {
     try {
-      await api('income.save', { month: state.month, income_mode: 'actual' });
+      const saved = await api('income.save', { month: state.month, income_mode: 'actual' });
+      if (saved && saved.summary) applyBudgetData(saved);
+      else await loadBudget();
       showToast(formatMonthLabel(state.month) + ' now uses received income');
-      await loadBudget();
     } catch (err) {
       showToast(err.message || 'Could not switch to received income');
     }
@@ -1867,6 +1946,7 @@
     state.view = 'month';
     $('savings-view').hidden = true;
     $('savings-setup-view').hidden = true;
+    $('moves-view').hidden = true;
     $('app-view').hidden = false;
   }
 
@@ -1874,6 +1954,7 @@
     state.view = 'savings';
     $('app-view').hidden = true;
     $('savings-setup-view').hidden = true;
+    $('moves-view').hidden = true;
     $('savings-view').hidden = false;
     renderSavingsOverview();
   }
@@ -1883,6 +1964,7 @@
     if (accountId) state.savingsAccountId = accountId;
     $('app-view').hidden = true;
     $('savings-view').hidden = true;
+    $('moves-view').hidden = true;
     $('savings-setup-view').hidden = false;
     renderSavingsSetup(true);
   }
@@ -1947,7 +2029,7 @@
       const minLine = document.createElement('div');
       minLine.className = 'savings-line';
       minLine.innerHTML = '<span>Minimum balance, kept aside</span><strong class="tabular"></strong>';
-      minLine.lastChild.textContent = '-' + formatMoney(account.minimum_balance);
+      minLine.lastChild.textContent = formatMoney(account.minimum_balance);
       const avail = document.createElement('div');
       avail.className = 'savings-line';
       avail.innerHTML = '<span>Available for sinking funds</span><strong class="tabular"></strong>';
@@ -2146,16 +2228,343 @@
     }
   }
 
+  function canMarkRefund(tx) {
+    if (!tx || isIncomeTx(tx) || tx.fund_id) return false;
+    if (tx.refund_eligible === true) return true;
+    if (tx.refund_eligible === false) return false;
+    const reason = String(tx.exclude_reason || '').toLowerCase();
+    if (tx.excluded !== true || tx.direction !== 'in') return false;
+    if (reason === 'user_excluded' || reason === 'card_payoff' || reason === 'internal_transfer' || reason === 'savings_investment' || reason === 'sinking_fund' || reason === 'loan_disbursement') return false;
+    if (/\b(cashback|cash back|reward|micro.?deposit|acctverify|verification)\b/i.test(tx.description || '')) return false;
+    if (isRefundTx(tx)) return false;
+    return reason.indexOf('card refund/credit') !== -1 || /\b(refund|reversal)\b/i.test(tx.description || '');
+  }
+
+  function renderRefundBox(tx) {
+    const box = $('tx-refund-box');
+    const show = canMarkRefund(tx);
+    box.hidden = !show;
+    if (!show) return;
+    const buckets = spendingBuckets((state.data && state.data.buckets) || []);
+    const suggested = tx.suggested_refund_category || '';
+    state.refundCategory = buckets.some((b) => b.category === suggested) ? suggested : '';
+    const pick = (cat) => {
+      state.refundCategory = cat;
+      renderCategoryPills($('tx-refund-pills'), buckets, state.refundCategory, pick);
+      $('btn-mark-refund').disabled = !state.refundCategory;
+    };
+    renderCategoryPills($('tx-refund-pills'), buckets, state.refundCategory, pick);
+    $('btn-mark-refund').disabled = !state.refundCategory;
+  }
+
+  async function markTxRefund() {
+    const tx = state.editingTx;
+    if (!tx || !state.refundCategory) {
+      showToast('Choose a category for this refund');
+      return;
+    }
+    const btn = $('btn-mark-refund');
+    btn.disabled = true;
+    try {
+      await api('tx.refund', { tx_id: tx.tx_id, category: state.refundCategory, mark_refund: true });
+      $('sheet-tx').close();
+      state.filterNeedsReview = false;
+      state.filterExcluded = false;
+      showToast('Refund counted in ' + state.refundCategory);
+      await loadBudget();
+    } catch (err) {
+      showToast(err.message || 'Could not mark this refund');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function selectedMoveIds() {
+    return Object.keys(state.moveSelected).filter((id) => state.moveSelected[id]);
+  }
+
+  function moveSuggestions() {
+    return (state.data && state.data.move_suggestions) || [];
+  }
+
+  function showMovesView() {
+    state.view = 'moves';
+    state.moveTargets = true;
+    state.moveRequestId = '';
+    state.applyingMoves = false;
+    const selected = {};
+    moveSuggestions().forEach((s) => { selected[s.tx_id] = !!s.selected; });
+    state.moveSelected = selected;
+    $('app-view').hidden = true;
+    $('savings-view').hidden = true;
+    $('savings-setup-view').hidden = true;
+    $('moves-view').hidden = false;
+    renderMovesScreen();
+  }
+
+  function previewMovesLocal() {
+    const suggestions = moveSuggestions();
+    const selected = selectedMoveIds();
+    const buckets = spendingBuckets((state.data && state.data.buckets) || []);
+    const before = {};
+    buckets.forEach((b) => { before[b.category] = Number(b.target || 0); });
+    const after = Object.assign({}, before);
+    if (state.moveTargets) {
+      const wantFrom = {};
+      const wantTo = {};
+      suggestions.forEach((s) => {
+        if (!state.moveSelected[s.tx_id]) return;
+        wantFrom[s.from_category] = round2((wantFrom[s.from_category] || 0) + Number(s.amount || 0));
+        wantTo[s.to_category] = round2((wantTo[s.to_category] || 0) + Number(s.amount || 0));
+      });
+      let taken = 0;
+      Object.keys(wantFrom).forEach((cat) => {
+        const avail = Math.max(0, Number(after[cat] || 0));
+        const take = Math.min(avail, wantFrom[cat]);
+        after[cat] = round2(avail - take);
+        taken += take;
+      });
+      const requested = Object.keys(wantTo).reduce((s, c) => s + wantTo[c], 0);
+      const dest = Object.keys(wantTo);
+      let assigned = 0;
+      dest.forEach((cat, idx) => {
+        const add = !requested ? 0 : (idx === dest.length - 1 ? round2(taken - assigned) : round2(taken * (wantTo[cat] / requested)));
+        after[cat] = round2(Number(after[cat] || 0) + Math.max(0, add));
+        assigned = round2(assigned + Math.max(0, add));
+      });
+    }
+    return { before: before, after: after, selectedCount: selected.length, selectedAmount: suggestions.filter((s) => state.moveSelected[s.tx_id]).reduce((s, t) => s + Number(t.amount || 0), 0) };
+  }
+
+  function renderPendingMoves() {
+    const pending = pendingMove();
+    const notice = $('moves-pending');
+    const list = $('moves-pending-list');
+    const finishBtn = $('btn-finish-moves');
+    const applyBtn = $('btn-apply-moves');
+    list.innerHTML = '';
+    if (!pending) {
+      notice.hidden = true;
+      list.hidden = true;
+      finishBtn.hidden = true;
+      applyBtn.hidden = false;
+      $('moves-target-field').hidden = false;
+      $('moves-help').hidden = false;
+      $('moves-help').textContent = 'Clear matches are selected. Uncheck any you want to leave. Nothing moves until you tap Apply.';
+      return false;
+    }
+    notice.hidden = false;
+    notice.textContent = 'This month has an unfinished category move. Finish it before applying a different selection.';
+    list.hidden = false;
+    (pending.moves || []).forEach((row) => {
+      const item = document.createElement('div');
+      item.className = 'move-row';
+      const body = document.createElement('span');
+      body.className = 'move-body';
+      const title = document.createElement('span');
+      title.className = 'move-title';
+      title.textContent = row.description || row.to_category;
+      const meta = document.createElement('span');
+      meta.className = 'move-meta';
+      meta.textContent = (row.from_category || '') + ' → ' + (row.to_category || '') + (row.done ? ' · moved' : ' · not moved yet');
+      body.append(title, meta);
+      const amt = document.createElement('strong');
+      amt.className = 'tabular';
+      amt.textContent = formatMoney(row.amount, true);
+      item.append(body, amt);
+      list.appendChild(item);
+    });
+    finishBtn.hidden = false;
+    finishBtn.disabled = state.applyingMoves;
+    applyBtn.hidden = true;
+    $('moves-target-field').hidden = true;
+    $('moves-preview').hidden = true;
+    $('moves-help').hidden = false;
+    $('moves-help').textContent = pending.move_targets
+      ? 'Finish this move to complete the remaining transactions and this month\'s targets.'
+      : 'Finish this move to complete the remaining transactions. Targets stay as they are.';
+    return true;
+  }
+
+  function renderMovesScreen() {
+    $('moves-month-label').textContent = formatMonthLabel(state.month);
+    const wrap = $('moves-groups');
+    wrap.innerHTML = '';
+    const suggestions = moveSuggestions();
+    const empty = $('moves-empty');
+    const unfinished = renderPendingMoves();
+    if (!suggestions.length) {
+      empty.hidden = unfinished;
+      $('moves-apply-bar').hidden = !unfinished;
+      if (unfinished) updateMovesSummary();
+      return;
+    }
+    empty.hidden = true;
+    $('moves-apply-bar').hidden = false;
+    const groupOrder = ['Medical', 'Utilities', 'Insurance', 'Debt', 'Subscriptions', 'Clothing', 'Gifts & Holidays'];
+    const groups = {};
+    suggestions.forEach((s) => {
+      if (!groups[s.to_category]) groups[s.to_category] = [];
+      groups[s.to_category].push(s);
+    });
+    groupOrder.concat(Object.keys(groups).filter((cat) => groupOrder.indexOf(cat) === -1)).forEach((cat) => {
+      if (!groups[cat]) return;
+      const section = document.createElement('section');
+      section.className = 'section';
+      const head = document.createElement('h2');
+      head.className = 'section-title';
+      head.textContent = cat;
+      section.appendChild(head);
+      const list = document.createElement('div');
+      list.className = 'surface-list';
+      groups[cat].forEach((s) => {
+        const row = document.createElement('label');
+        row.className = 'move-row';
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.checked = !!state.moveSelected[s.tx_id];
+        check.setAttribute('aria-label', 'Move ' + (s.description || 'transaction') + ' to ' + s.to_category);
+        check.addEventListener('change', () => {
+          state.moveSelected[s.tx_id] = check.checked;
+          updateMovesSummary();
+        });
+        const body = document.createElement('span');
+        body.className = 'move-body';
+        const title = document.createElement('span');
+        title.className = 'move-title';
+        title.textContent = s.description || s.to_category;
+        const meta = document.createElement('span');
+        meta.className = 'move-meta';
+        meta.textContent = formatShortDate(s.date) + ' · ' + s.from_category + ' → ' + s.to_category;
+        body.append(title, meta);
+        if (!s.clear && s.reason) {
+          const why = document.createElement('span');
+          why.className = 'move-reason';
+          why.textContent = s.reason;
+          body.appendChild(why);
+        }
+        const amt = document.createElement('strong');
+        amt.className = 'tabular';
+        amt.textContent = formatMoney(s.amount, true);
+        row.append(check, body, amt);
+        list.appendChild(row);
+      });
+      section.appendChild(list);
+      wrap.appendChild(section);
+    });
+    updateMovesSummary();
+  }
+
+  function updateMovesSummary() {
+    document.querySelectorAll('#moves-target-mode [data-move-targets]').forEach((btn) => {
+      const on = btn.dataset.moveTargets === 'yes';
+      const active = state.moveTargets ? on : !on;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    const preview = previewMovesLocal();
+    const pending = pendingMove();
+    const summary = $('moves-summary');
+    summary.textContent = pending
+      ? 'Finish the unfinished move first'
+      : preview.selectedCount
+        ? preview.selectedCount + (preview.selectedCount === 1 ? ' transaction · ' : ' transactions · ') + formatMoney(preview.selectedAmount, true)
+        : 'No transactions selected';
+    const rows = $('moves-preview-rows');
+    rows.innerHTML = '';
+    const cats = {};
+    Object.keys(preview.before).forEach((c) => { cats[c] = true; });
+    Object.keys(preview.after).forEach((c) => { cats[c] = true; });
+    Object.keys(cats).sort().forEach((cat) => {
+      if (Math.round((preview.before[cat] || 0) * 100) === Math.round((preview.after[cat] || 0) * 100)) return;
+      const row = document.createElement('div');
+      row.className = 'deposit-summary-row tabular';
+      row.innerHTML = '<span></span><strong></strong>';
+      row.firstChild.textContent = cat;
+      row.lastChild.textContent = formatMoney(preview.before[cat] || 0) + ' → ' + formatMoney(preview.after[cat] || 0);
+      rows.appendChild(row);
+    });
+    $('moves-preview').hidden = !!pending || !state.moveTargets || !rows.children.length;
+    const btn = $('btn-apply-moves');
+    btn.disabled = !!pending || preview.selectedCount === 0 || state.applyingMoves;
+    btn.textContent = preview.selectedCount
+      ? 'Apply ' + preview.selectedCount + (preview.selectedCount === 1 ? ' move' : ' moves')
+      : 'Apply moves';
+    const finishBtn = $('btn-finish-moves');
+    if (finishBtn) finishBtn.disabled = !pending || state.applyingMoves;
+  }
+
+  async function finishPendingMoves() {
+    if (state.applyingMoves || !pendingMove()) return;
+    state.applyingMoves = true;
+    updateMovesSummary();
+    $('moves-error').hidden = true;
+    try {
+      const res = await api('moves.apply', {
+        month: state.month,
+        finish_pending: true
+      });
+      if (res && res.budget) applyBudgetData(res.budget);
+      else await loadBudget();
+      showMonthView();
+      showToast('Finished the unfinished move in ' + formatMonthLabel(state.month));
+    } catch (err) {
+      $('moves-error').textContent = err.message || 'Could not finish this move.';
+      $('moves-error').hidden = false;
+    } finally {
+      state.applyingMoves = false;
+      if (state.view === 'moves') updateMovesSummary();
+    }
+  }
+
+  async function applyMoves() {
+    if (state.applyingMoves) return;
+    if (pendingMove()) {
+      $('moves-error').textContent = 'Finish the unfinished category move first.';
+      $('moves-error').hidden = false;
+      return;
+    }
+    const ids = selectedMoveIds();
+    if (!ids.length) return;
+    state.applyingMoves = true;
+    updateMovesSummary();
+    if (!state.moveRequestId) state.moveRequestId = 'mv-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    $('moves-error').hidden = true;
+    try {
+      const res = await api('moves.apply', {
+        month: state.month,
+        tx_ids: ids,
+        move_targets: state.moveTargets,
+        request_id: state.moveRequestId
+      });
+      if (res && res.budget) applyBudgetData(res.budget);
+      else await loadBudget();
+      showMonthView();
+      showToast('Moved ' + (res.moved_count || ids.length) + ' in ' + formatMonthLabel(state.month));
+    } catch (err) {
+      $('moves-error').textContent = err.message || 'Could not apply these moves.';
+      $('moves-error').hidden = false;
+      try { await loadBudget(); } catch (loadErr) {}
+    } finally {
+      state.applyingMoves = false;
+      if (state.view === 'moves') renderMovesScreen();
+    }
+  }
+
   function wireEvents() {
     $('btn-prev-month').addEventListener('click', () => {
       state.month = shiftMonth(state.month, -1);
       state.filterCategory = '';
+      state.filterExcluded = false;
+      state.filterNeedsReview = false;
       loadBudget();
     });
 
     $('btn-next-month').addEventListener('click', () => {
       state.month = shiftMonth(state.month, 1);
       state.filterCategory = '';
+      state.filterExcluded = false;
+      state.filterNeedsReview = false;
       loadBudget();
     });
 
@@ -2166,9 +2575,28 @@
     $('btn-balance-month').addEventListener('click', openBalanceSheet);
     $('btn-review-excluded').addEventListener('click', () => {
       state.filterCategory = '';
+      state.filterExcluded = false;
+      state.filterNeedsReview = true;
+      renderTransactions(state.data.transactions || []);
+      $('tx-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('btn-view-excluded').addEventListener('click', () => {
+      state.filterCategory = '';
+      state.filterNeedsReview = false;
       state.filterExcluded = true;
       renderTransactions(state.data.transactions || []);
       $('tx-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('btn-review-moves').addEventListener('click', showMovesView);
+    $('btn-moves-back').addEventListener('click', showMonthView);
+    $('btn-apply-moves').addEventListener('click', applyMoves);
+    $('btn-finish-moves').addEventListener('click', finishPendingMoves);
+    $('btn-mark-refund').addEventListener('click', markTxRefund);
+    document.querySelectorAll('#moves-target-mode [data-move-targets]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.moveTargets = btn.dataset.moveTargets === 'yes';
+        updateMovesSummary();
+      });
     });
     $('form-income').addEventListener('submit', submitIncomeForm);
     $('form-balance').addEventListener('submit', submitBalanceForm);
@@ -2185,6 +2613,7 @@
     $('btn-clear-filter').addEventListener('click', () => {
       state.filterCategory = '';
       state.filterExcluded = false;
+      state.filterNeedsReview = false;
       renderBuckets(state.data.buckets || []);
       renderTransactions(state.data.transactions || []);
     });
