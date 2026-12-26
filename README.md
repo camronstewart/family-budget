@@ -15,7 +15,7 @@ Do not deploy from an agent PR. A human deployer should:
 1. In the existing Apps Script project, delete every current script file, then paste `api.gs`, `budget.gs`, `csv.gs`, `income.gs`, and `appsscript.json` from `apps-script/`. Do not leave the old files in place; Apps Script shares one global scope and duplicate function names will collide.
 2. Keep Script Properties unchanged. Confirm `MonthIncome` exists or will be created on first save. Do not change `Transactions` columns. Keep any daily-sync trigger writing only `Transactions`.
 3. Create a new version of the existing web-app deployment so the `/exec` URL stays the same.
-4. Merge the frontend only after the backend is live, then confirm GitHub Pages and service worker cache `family-budget-shell-v7`.
+4. Merge the frontend only after the backend is live, then confirm GitHub Pages and service worker cache `family-budget-shell-v8`.
 5. Smoke-check on iPhone: sign in, switch months, confirm Available to spend rises after income is restored or imported, set a custom amount, and balance the month.
 
 ## Features

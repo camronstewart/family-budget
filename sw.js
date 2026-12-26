@@ -1,4 +1,4 @@
-const CACHE_NAME = 'family-budget-shell-v7';
+const CACHE_NAME = 'family-budget-shell-v8';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -12,17 +12,34 @@ const SHELL_ASSETS = [
   './icons/icon-512.png'
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting())
+function precache() {
+  return caches.open(CACHE_NAME).then((cache) =>
+    Promise.all(SHELL_ASSETS.map((asset) =>
+      fetch(new Request(asset, { cache: 'reload' })).then((resp) => {
+        if (!resp || !resp.ok) throw new Error('Could not cache ' + asset);
+        return cache.put(asset, resp);
+      })
+    ))
   );
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys().then((keys) => {
+      const hadOldCache = keys.some((key) => key !== CACHE_NAME);
+      return Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
+        .then(() => self.clients.claim())
+        .then(() => {
+          if (!hadOldCache) return;
+          return self.clients.matchAll({ type: 'window' }).then((clients) =>
+            Promise.all(clients.map((client) => client.navigate(client.url)))
+          );
+        });
+    })
   );
 });
 
@@ -31,16 +48,17 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req).then((resp) => {
-        if (resp && resp.ok) {
-          const copy = resp.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
-        }
-        return resp;
-      }).catch(() => cached);
-      return cached || network;
-    })
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(req, { ignoreVary: true }).then((cached) => {
+        if (cached) return cached;
+        return fetch(req, { cache: 'reload' }).catch(() => {
+          if (req.mode === 'navigate') {
+            return cache.match('./', { ignoreVary: true }).then((home) => home || cache.match('./index.html', { ignoreVary: true }));
+          }
+        });
+      })
+    )
   );
 });

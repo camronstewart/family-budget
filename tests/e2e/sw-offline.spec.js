@@ -1,0 +1,16 @@
+const { test, expect } = require('@playwright/test');
+
+test('iPhone WebKit installs the versioned shell cache and keeps the session', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('fb_session_v1', 'test-session');
+  });
+  await page.goto('/');
+  await expect(page.locator('#app-view')).toBeVisible();
+  await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const keys = await page.evaluate(() => caches.keys());
+  expect(keys).toContain('family-budget-shell-v8');
+  await page.reload();
+  await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
+  expect(await page.evaluate(() => localStorage.getItem('fb_session_v1'))).toBe('test-session');
+});
