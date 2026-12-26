@@ -20,7 +20,7 @@ Apps Script shares one global scope. If old files and these files are both in th
 2. **Delete every current script file** in that project (`api`, `budget`, `csv`, and any others). Do not add these files next to the old ones.
 3. Create files with the same names as this folder and paste the contents: `api.gs`, `budget.gs`, `csv.gs`, `income.gs`, `appsscript.json`. Confirm `FundMoves` can be created on the first deposit, sweep, fund save, return, or delete.
 4. Leave Script Properties unchanged.
-5. Keep any existing daily-sync trigger. Confirm it still writes only the `Transactions` tab. Month values stay literal text such as `2026-12`.
+5. Keep any existing daily-sync trigger. Confirm it still writes only the `Transactions` tab. Month values stay literal text such as `2026-12`. Existing date or serial month cells are read as the stored calendar day.
 6. Deploy a **new version of the existing web app** so the current `/exec` URL stays the same.
 
 `MonthIncome` is created on the first income or savings save if the tab is missing. Do not rename or reorder `Transactions` columns:
