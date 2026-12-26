@@ -513,14 +513,37 @@ function handleMovesPreview_(ss, req) {
   };
 }
 
-function txUpdatedAfter_(row, startedAt) {
+function txUpdatedOnOrAfter_(row, startedAt) {
   var updated = sheetTimestamp_(row.updated_at);
-  return !!(updated && startedAt && updated > startedAt);
+  return !!(updated && startedAt && updated >= startedAt);
 }
 
-function applyPlannedMoves_(ss, planned, startedAt) {
+function categoryEditOnOrAfter_(edits, txId, startedAt) {
+  var edit = findCategoryEdit_(edits, txId);
+  if (!edit) return false;
+  var updated = sheetTimestamp_(edit.updated_at);
+  return !!(updated && startedAt && updated >= startedAt);
+}
+
+function appliedTxMap_(journal) {
+  var map = {};
+  (journal.applied_tx_ids || []).forEach(function(id) { map[String(id)] = true; });
+  return map;
+}
+
+function rememberAppliedTx_(ss, journal, txId) {
+  journal.applied_tx_ids = journal.applied_tx_ids || [];
+  if (journal.applied_tx_ids.indexOf(txId) === -1) journal.applied_tx_ids.push(txId);
+  writeAppliedMove_(ss, journal.request_id, journal.month, journal);
+}
+
+function applyPlannedMoves_(ss, journal) {
+  var planned = journal.planned_moves || [];
+  var startedAt = journal.started_at || '';
   var sheet = getTab_(ss, 'Transactions');
   var table = readTable_(sheet);
+  var edits = readCategoryEdits_(ss);
+  var applied = appliedTxMap_(journal);
   var moved = [];
   var now = nowIso_();
   for (var s = 0; s < planned.length; s++) {
@@ -528,12 +551,16 @@ function applyPlannedMoves_(ss, planned, startedAt) {
     if (!found) continue;
     if (isExcludedCell_(found.excluded) || isIncomeCategory_(found.category)) continue;
     var currentCat = String(found.category || '').trim();
+    var txId = String(planned[s].tx_id);
     if (currentCat === planned[s].to_category) {
-      moved.push(planned[s].tx_id);
+      rememberAppliedTx_(ss, journal, txId);
+      moved.push(txId);
       continue;
     }
+    if (applied[txId]) continue;
     if (currentCat !== planned[s].from_category) continue;
-    if (txUpdatedAfter_(found, startedAt)) continue;
+    if (txUpdatedOnOrAfter_(found, startedAt)) continue;
+    if (categoryEditOnOrAfter_(edits, txId, startedAt)) continue;
     var date = formatSheetDate_(found.date);
     var txMonth = formatSheetMonth_(found.month) || date.slice(0, 7);
     writeTransactionRow_(sheet, found._row, [
@@ -550,7 +577,9 @@ function applyPlannedMoves_(ss, planned, startedAt) {
       String(found.created_at || now),
       now
     ]);
-    moved.push(planned[s].tx_id);
+    rememberAppliedTx_(ss, journal, txId);
+    applied[txId] = true;
+    moved.push(txId);
   }
   return moved;
 }
@@ -570,7 +599,7 @@ function plannedMovesNowAtDestination_(ss, planned) {
 function finishMovesApply_(ss, journal) {
   var planned = journal.planned_moves || [];
   var startedAt = journal.started_at || '';
-  applyPlannedMoves_(ss, planned, startedAt);
+  applyPlannedMoves_(ss, journal);
   var movedPlans = plannedMovesNowAtDestination_(ss, planned);
   var moved = movedPlans.map(function(p) { return p.tx_id; });
   var preview = journal.preview;
@@ -597,6 +626,7 @@ function finishMovesApply_(ss, journal) {
     move_targets: !!journal.move_targets,
     preview: preview,
     planned_moves: planned,
+    applied_tx_ids: journal.applied_tx_ids || [],
     before_targets: journal.before_targets || null,
     budget: budget
   };
@@ -652,6 +682,7 @@ function handleMovesApply_(ss, req) {
     move_targets: moveTargets,
     preview: preview,
     planned_moves: planned,
+    applied_tx_ids: [],
     before_targets: beforeTargets
   };
   writeAppliedMove_(ss, requestId, month, journal);
