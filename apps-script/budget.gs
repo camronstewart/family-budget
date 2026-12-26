@@ -604,7 +604,9 @@ function fundNumber_(v) {
 
 function fundRowToObj_(r) {
   var targetDate = r.target_date;
-  if (targetDate instanceof Date) targetDate = Utilities.formatDate(targetDate, TZ, 'yyyy-MM-dd');
+  if (isSheetDate_(targetDate) || typeof targetDate === 'number') {
+    targetDate = formatSheetDate_(targetDate);
+  }
   targetDate = String(targetDate || '').trim();
   var goal = fundNumber_(r.goal_amount);
   var saved = Math.max(0, fundNumber_(r.saved_amount));
@@ -808,21 +810,8 @@ function getFundMovesSheet_(ss, createIfMissing) {
 }
 
 function readFundMonth_(val) {
-  if (val === null || val === undefined || val === '') return '';
-  if (Object.prototype.toString.call(val) === '[object Date]') {
-    if (isNaN(val.getTime())) return '';
-    return Utilities.formatDate(val, TZ, 'yyyy-MM');
-  }
-  if (typeof val === 'number' && isFinite(val) && val >= 20000 && val <= 80000) {
-    var serialDate = new Date(Date.UTC(1899, 11, 30) + Math.floor(val) * 86400000);
-    var sy = serialDate.getUTCFullYear();
-    var sm = serialDate.getUTCMonth() + 1;
-    return sy + '-' + (sm < 10 ? '0' : '') + sm;
-  }
-  var s = String(val).trim();
-  if (/^\d{4}-\d{2}$/.test(s)) return s;
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 7);
-  return '';
+  var month = formatSheetMonth_(val);
+  return /^\d{4}-\d{2}$/.test(month) ? month : '';
 }
 
 function requireFundMonth_(req) {

@@ -319,11 +319,8 @@ function roundCents_(n) {
   return Math.round(Number(n || 0) * 100) / 100;
 }
 
-function formatSheetDate_(val) {
-  if (val instanceof Date) {
-    return Utilities.formatDate(val, TZ, 'yyyy-MM-dd');
-  }
-  return String(val || '').trim().slice(0, 10);
+function isSheetDate_(val) {
+  return Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime());
 }
 
 function sheetSerialToUtcDate_(serial) {
@@ -333,11 +330,42 @@ function sheetSerialToUtcDate_(serial) {
   return new Date(Date.UTC(1899, 11, 30) + days * 86400000);
 }
 
-function utcDateToMonth_(date) {
+function utcDateToYmd_(date) {
   if (!date || isNaN(date.getTime())) return '';
   var y = date.getUTCFullYear();
   var m = date.getUTCMonth() + 1;
-  return y + '-' + (m < 10 ? '0' : '') + m;
+  var d = date.getUTCDate();
+  return y + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d;
+}
+
+/**
+ * Sheet date cells are calendar days, not zoned timestamps. getValues() may
+ * return a Date at 00:00 UTC for that day, or a serial such as 46357.
+ * Formatting a 00:00 UTC Date in America/Denver yields the previous evening,
+ * so 2026-12-01 becomes 2026-11-30. Read the UTC calendar day instead.
+ * America/Denver midnight is 07:00 UTC on the same calendar day, so UTC
+ * fields stay correct for that representation too.
+ */
+function sheetCalendarYmd_(val) {
+  if (val === null || val === undefined || val === '') return '';
+  if (isSheetDate_(val)) return utcDateToYmd_(val);
+  if (typeof val === 'number' && isFinite(val) && val >= 20000 && val <= 80000) {
+    return utcDateToYmd_(sheetSerialToUtcDate_(val));
+  }
+  var s = String(val).trim();
+  if (!s) return '';
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    var serial = Number(s);
+    if (serial >= 20000 && serial <= 80000) return utcDateToYmd_(sheetSerialToUtcDate_(serial));
+  }
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  return '';
+}
+
+function formatSheetDate_(val) {
+  var ymd = sheetCalendarYmd_(val);
+  if (ymd) return ymd;
+  return String(val || '').trim().slice(0, 10);
 }
 
 /**
@@ -347,21 +375,11 @@ function utcDateToMonth_(date) {
  */
 function formatSheetMonth_(val) {
   if (val === null || val === undefined || val === '') return '';
-  if (Object.prototype.toString.call(val) === '[object Date]') {
-    if (isNaN(val.getTime())) return '';
-    return Utilities.formatDate(val, TZ, 'yyyy-MM');
-  }
-  if (typeof val === 'number' && isFinite(val) && val >= 20000 && val <= 80000) {
-    return utcDateToMonth_(sheetSerialToUtcDate_(val));
-  }
   var s = String(val).trim();
-  if (!s) return '';
   if (s.toUpperCase() === 'DEFAULT') return 'DEFAULT';
   if (/^\d{4}-\d{2}$/.test(s)) return s;
-  if (/^\d+(\.\d+)?$/.test(s)) {
-    var serial = Number(s);
-    if (serial >= 20000 && serial <= 80000) return utcDateToMonth_(sheetSerialToUtcDate_(serial));
-  }
+  var ymd = sheetCalendarYmd_(val);
+  if (ymd) return ymd.slice(0, 7);
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 7);
   return s;
 }

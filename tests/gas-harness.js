@@ -203,11 +203,19 @@ function loadBackend(options) {
       },
       DigestAlgorithm: { SHA_256: 'SHA_256' },
       Charset: { UTF_8: 'UTF_8' },
-      formatDate(date, _tz, fmt) {
+      formatDate(date, tz, fmt) {
         const d = date instanceof Date ? date : new Date(date);
-        const y = d.getUTCFullYear();
-        const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-        const day = String(d.getUTCDate()).padStart(2, '0');
+        const zone = tz || 'UTC';
+        const parts = new Intl.DateTimeFormat('en-CA', {
+          timeZone: zone,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).formatToParts(d);
+        const get = (type) => parts.find((p) => p.type === type).value;
+        const y = get('year');
+        const m = get('month');
+        const day = get('day');
         if (fmt === 'yyyy-MM') return y + '-' + m;
         return y + '-' + m + '-' + day;
       }
