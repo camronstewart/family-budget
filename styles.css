@@ -132,13 +132,13 @@ button { user-select: none; cursor: pointer; }
 .icon-btn.is-spinning svg { animation: spin 750ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.content { padding: 16px 16px 24px; display: flex; flex-direction: column; gap: 24px; }
+.content { padding: 16px 16px 24px; display: flex; flex-direction: column; gap: 16px; }
 
 .hero-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  padding: 16px;
 }
 
 .hero-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
@@ -148,12 +148,80 @@ button { user-select: none; cursor: pointer; }
 .status-warn { color: var(--warn); background: var(--warn-bg); }
 .status-over { color: var(--danger); background: var(--danger-bg); }
 
-.hero-amount { font-size: 44px; font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; margin-bottom: 10px; color: var(--ink); }
+.hero-amount { font-size: 40px; font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; margin-bottom: 8px; color: var(--ink); }
 .hero-amount.is-ok { color: var(--ok); }
 .hero-amount.is-warn { color: var(--warn); }
 .hero-amount.is-over { color: var(--danger); }
 
+.hero-explain { margin: -4px 0 10px; font-size: 13px; color: var(--ink-secondary); }
 .hero-meta { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; color: var(--ink-secondary); margin-bottom: 10px; }
+.load-status { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink-secondary); }
+.load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+.load-error p { margin: 0; font-size: 14px; font-weight: 600; }
+.app-shell.is-unloaded .hero-card,
+.app-shell.is-unloaded .plan-card,
+.app-shell.is-unloaded .section { display: none; }
+
+.plan-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.plan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.plan-label { font-size: 13px; font-weight: 600; color: var(--ink-secondary); }
+.plan-value { font-size: 20px; font-weight: 750; letter-spacing: -0.02em; }
+.plan-value.is-ok { color: var(--ok); }
+.plan-value.is-over { color: var(--danger); }
+.plan-mode, .assign-help { margin: 2px 0 0; font-size: 13px; color: var(--ink-secondary); }
+.assign-row { padding-top: 4px; border-top: 1px solid var(--border); }
+.savings-assign-btn {
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+.savings-assign-btn strong { font-size: 18px; }
+.income-summary { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.income-summary-row, .balance-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.balance-row { padding-top: 8px; border-top: 1px solid var(--border); align-items: center; }
+.balance-row .action-btn { min-height: 44px; padding: 0 14px; white-space: nowrap; }
+.review-banner {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid #fde68a;
+  border-radius: 14px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 14px;
+  font-weight: 650;
+  text-align: left;
+}
+.balance-rows { display: flex; flex-direction: column; gap: 8px; }
+.balance-edit-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.balance-edit-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; }
+.balance-edit-input { width: 112px; max-width: 112px; flex: 0 0 112px; text-align: right; }
 
 .progress-track { display: block; width: 100%; height: 6px; background: var(--surface-muted); border-radius: 999px; overflow: hidden; }
 .progress-track-lg { height: 10px; }

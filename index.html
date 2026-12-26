@@ -57,14 +57,21 @@
     </header>
 
     <main class="content">
+      <p id="load-status" class="load-status" role="status" hidden>Loading month…</p>
+      <div id="load-error" class="load-error" role="alert" hidden>
+        <p id="load-error-text">Could not load this month.</p>
+        <button id="btn-retry-load" class="action-btn action-secondary" type="button">Retry</button>
+      </div>
+
       <section class="hero-card" aria-labelledby="hero-caption">
         <div class="hero-head">
-          <span id="hero-caption" class="hero-label">Left to spend</span>
+          <span id="hero-caption" class="hero-label">Available to spend</span>
           <span id="hero-status" class="status-pill status-ok">On track</span>
         </div>
         <div id="hero-amount" class="hero-amount tabular">$0</div>
+        <p id="hero-explain" class="hero-explain">This month's income, minus savings set aside, minus money already spent.</p>
         <div class="hero-meta">
-          <span id="hero-spent-line" class="tabular">$0 spent of $0</span>
+          <span id="hero-spent-line" class="tabular">Income $0 · Savings $0 · Spent $0</span>
           <span id="hero-pct" class="tabular">0%</span>
         </div>
         <div class="progress-track progress-track-lg" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hero-progress-wrap">
@@ -72,13 +79,25 @@
           <div id="hero-pace-marker" class="pace-marker" aria-hidden="true" hidden></div>
         </div>
         <p id="hero-pace-label" class="pace-label tabular" hidden></p>
-        <div class="income-strip" id="income-strip">
-          <div class="income-line tabular" id="income-line" aria-live="polite">
-            <span>Income <strong id="income-amt">$0</strong></span>
-            <span class="income-sep" aria-hidden="true">·</span>
-            <span>Spent <strong id="income-spent">$0</strong></span>
-            <span class="income-sep" aria-hidden="true">·</span>
-            <span>Net <strong id="income-net">$0</strong></span>
+        <div class="income-summary" id="income-plan">
+          <div class="income-summary-row">
+            <div>
+              <div class="plan-label">Budgeted income</div>
+              <div id="plan-budgeted" class="plan-value tabular">$0</div>
+              <div id="plan-mode" class="plan-mode">Using received income</div>
+            </div>
+            <button id="btn-edit-income" class="text-btn" type="button">Edit income</button>
+          </div>
+          <p id="plan-received-line" class="plan-mode tabular">Received $0</p>
+          <p id="income-mismatch" class="inline-alert" role="status" hidden></p>
+          <button id="btn-use-actual-income" class="tool-btn" type="button" hidden>Use received income</button>
+          <div class="balance-row">
+            <div>
+              <div class="plan-label" id="assign-label">Left to assign</div>
+              <div id="assign-amount" class="plan-value tabular">$0</div>
+              <p id="assign-help" class="assign-help">Assign every income dollar to a category or savings.</p>
+            </div>
+            <button id="btn-balance-month" class="action-btn action-primary" type="button">Balance month</button>
           </div>
           <button id="btn-log-income" class="mini-btn" type="button" hidden>+ Log Income</button>
         </div>
@@ -88,10 +107,12 @@
         </div>
       </section>
 
+      <button id="btn-review-excluded" class="review-banner" type="button" hidden></button>
+
       <section class="section" aria-labelledby="buckets-heading">
         <div class="section-head">
           <h2 id="buckets-heading" class="section-title">Categories</h2>
-          <span class="section-hint">Tap target to edit</span>
+          <span class="section-hint">Tap a target to assign this month</span>
         </div>
         <div id="buckets-list" class="surface-list" role="list"></div>
       </section>
@@ -281,6 +302,7 @@
         </div>
       </div>
 
+      <p class="assign-help">This month only keeps other months unchanged. Use that while balancing.</p>
       <p id="target-error" class="inline-error" role="alert" hidden></p>
 
       <div class="sheet-footer">
@@ -357,6 +379,89 @@
       <div class="sheet-footer sheet-footer-stack">
         <button id="btn-save-fund" type="submit" class="action-btn action-primary full-width">Save fund</button>
         <button id="btn-delete-fund" type="button" class="action-btn action-danger full-width" hidden>Delete fund</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sheet-balance" class="sheet" aria-labelledby="sheet-balance-title">
+    <form id="form-balance" class="sheet-body" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div class="tx-sheet-heading">
+          <h2 id="sheet-balance-title" class="sheet-title">Balance this month</h2>
+          <p id="sheet-balance-sub" class="sheet-subtitle"></p>
+        </div>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-balance" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <p class="assign-help">These amounts apply to this month only. Other months stay the same.</p>
+      <div id="balance-rows" class="balance-rows"></div>
+      <p id="balance-status" class="assign-help tabular" role="status"></p>
+      <p id="balance-error" class="inline-error" role="alert" hidden></p>
+      <div class="sheet-footer">
+        <button id="btn-save-balance" type="submit" class="action-btn action-primary full-width">Save this month</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sheet-income" class="sheet" aria-labelledby="sheet-income-title">
+    <form id="form-income" class="sheet-body" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div class="tx-sheet-heading">
+          <h2 id="sheet-income-title" class="sheet-title">Edit income</h2>
+          <p id="sheet-income-sub" class="sheet-subtitle tabular"></p>
+        </div>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-income" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="field">
+        <span class="field-label">Budgeted income for this month</span>
+        <div class="segmented" role="radiogroup" aria-label="Income source">
+          <button type="button" class="seg-btn is-active" data-income-mode="actual" role="radio" aria-checked="true">Use received</button>
+          <button type="button" class="seg-btn" data-income-mode="custom" role="radio" aria-checked="false">Custom amount</button>
+        </div>
+      </div>
+      <div class="field" id="income-custom-field" hidden>
+        <label for="income-custom-amount" class="field-label">Custom amount</label>
+        <div class="amount-input-wrap">
+          <span class="amount-prefix" aria-hidden="true">$</span>
+          <input id="income-custom-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" class="amount-input tabular" />
+        </div>
+      </div>
+      <p class="assign-help">A custom amount stays until you switch back. New income will not overwrite it.</p>
+      <p id="income-error" class="inline-error" role="alert" hidden></p>
+      <div class="sheet-footer">
+        <button id="btn-save-income" type="submit" class="action-btn action-primary full-width">Save income</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sheet-savings" class="sheet" aria-labelledby="sheet-savings-title">
+    <form id="form-savings" class="sheet-body" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div class="tx-sheet-heading">
+          <h2 id="sheet-savings-title" class="sheet-title">Savings this month</h2>
+          <p id="sheet-savings-sub" class="sheet-subtitle"></p>
+        </div>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-savings" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="field">
+        <label for="savings-assign-amount" class="field-label">Amount to assign to savings</label>
+        <div class="amount-input-wrap">
+          <span class="amount-prefix" aria-hidden="true">$</span>
+          <input id="savings-assign-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" class="amount-input tabular" />
+        </div>
+      </div>
+      <p class="assign-help">This changes only the selected month. Savings is not part of Left to spend.</p>
+      <p id="savings-error" class="inline-error" role="alert" hidden></p>
+      <div class="sheet-footer">
+        <button id="btn-save-savings" type="submit" class="action-btn action-primary full-width">Save savings</button>
       </div>
     </form>
   </dialog>

@@ -37,9 +37,14 @@
 - Tap **<** or **>** beside the month name at the top to view another month's Left to Spend, income, categories, and transactions.
 - Tap the month name to jump back to the current month.
 
-## 8. Income & Net Surplus
-- The line under the pace label shows **Income · Spent · Net** for the month shown (green net = surplus, amber = shortfall).
-- Fold Checking CSV imports now record paychecks/income deposits as **Income** rows (green **+$X** with an **Income** pill). Transfers, savings moves, refunds, and reimbursements stay excluded.
+## 8. Income, budgeted amount, and balancing
+- **Available to spend** is this month's budgeted income, minus savings set aside, minus money already spent. When income goes up, this number goes up.
+- The same card shows budgeted income and received income. By default the budget uses received income, so a new paycheck or a restored income row raises Available to spend.
+- Tap **Edit income** to set a custom amount for this month only. A custom amount stays until you tap **Use received income**. If received income later differs, the app shows a notice.
+- Tap **Balance month** to see and edit every category and savings amount for this month only. **Left to assign** is income minus those assignments. Category rows still show how much of each category is left.
+- Changing income, savings, or a this-month target does not change any other month.
+- If some transactions are excluded, tap the review banner to see why and restore any that should count.
+- Fold Checking CSV imports record paychecks/income deposits as **Income** rows (green **+$X** with an **Income** pill). Transfers, savings moves, refunds, and reimbursements stay excluded.
 - To log income by hand: tap **+ Log**, choose **Income**, enter the amount, and tap **Save income**. If a month has no income yet, **+ Log Income** appears on the income line.
 
 ## 9. Exclude / Reimbursed & Split
