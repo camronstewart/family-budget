@@ -7,11 +7,35 @@ const crypto = require('crypto');
 
 function colLetter() { return 0; }
 
+function isYearMonthText(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}$/.test(value.trim());
+}
+
+function yearMonthToSheetDate(value) {
+  const parts = String(value).trim().split('-');
+  return new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, 1));
+}
+
 function createSheet(name, rows) {
   const data = (rows || []).map((r) => r.slice());
+  const formats = {};
+
+  function formatKey(row, col) {
+    return row + ':' + col;
+  }
+
+  function storeValue(row, col, value) {
+    if (formats[formatKey(row, col)] === '@') return value;
+    // Google Sheets converts unformatted YYYY-MM text into a date serial
+    // for the first of that month, e.g. 2026-12 -> 46357.
+    if (isYearMonthText(value)) return yearMonthToSheetDate(value);
+    return value;
+  }
+
   return {
     name,
     data,
+    formats,
     frozen: 0,
     getLastRow() {
       for (let i = data.length - 1; i >= 0; i--) {
@@ -42,14 +66,22 @@ function createSheet(name, rows) {
           for (let r = 0; r < values.length; r++) {
             const rr = row - 1 + r;
             if (!data[rr]) data[rr] = [];
-            for (let c = 0; c < values[r].length; c++) data[rr][col - 1 + c] = values[r][c];
+            for (let c = 0; c < values[r].length; c++) {
+              data[rr][col - 1 + c] = storeValue(row + r, col + c, values[r][c]);
+            }
           }
         },
-        setNumberFormat() { return this; }
+        setNumberFormat(fmt) {
+          for (let r = 0; r < numRows; r++) {
+            for (let c = 0; c < numCols; c++) formats[formatKey(row + r, col + c)] = fmt;
+          }
+          return this;
+        }
       };
     },
     appendRow(values) {
-      data.push(values.slice());
+      const row = data.length + 1;
+      data.push(values.map((value, idx) => storeValue(row, idx + 1, value)));
     },
     deleteRow(rowIndex) {
       data.splice(rowIndex - 1, 1);

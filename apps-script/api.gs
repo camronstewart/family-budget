@@ -322,3 +322,54 @@ function formatSheetDate_(val) {
   }
   return String(val || '').trim().slice(0, 10);
 }
+
+function sheetSerialToUtcDate_(serial) {
+  var days = Math.floor(Number(serial));
+  if (!isFinite(days)) return null;
+  // Google Sheets serial 0 is 1899-12-30. 46357 is 2026-12-01.
+  return new Date(Date.UTC(1899, 11, 30) + days * 86400000);
+}
+
+function utcDateToMonth_(date) {
+  if (!date || isNaN(date.getTime())) return '';
+  var y = date.getUTCFullYear();
+  var m = date.getUTCMonth() + 1;
+  return y + '-' + (m < 10 ? '0' : '') + m;
+}
+
+/**
+ * Month cells must stay literal text such as 2026-12. Google Sheets converts
+ * unformatted YYYY-MM values into dates, and getValues() may then return a
+ * Date or a serial such as 46357. DEFAULT stays text.
+ */
+function formatSheetMonth_(val) {
+  if (val === null || val === undefined || val === '') return '';
+  if (Object.prototype.toString.call(val) === '[object Date]') {
+    if (isNaN(val.getTime())) return '';
+    return Utilities.formatDate(val, TZ, 'yyyy-MM');
+  }
+  if (typeof val === 'number' && isFinite(val) && val >= 20000 && val <= 80000) {
+    return utcDateToMonth_(sheetSerialToUtcDate_(val));
+  }
+  var s = String(val).trim();
+  if (!s) return '';
+  if (s.toUpperCase() === 'DEFAULT') return 'DEFAULT';
+  if (/^\d{4}-\d{2}$/.test(s)) return s;
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    var serial = Number(s);
+    if (serial >= 20000 && serial <= 80000) return utcDateToMonth_(sheetSerialToUtcDate_(serial));
+  }
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 7);
+  return s;
+}
+
+function keepMonthText_(sheet, row, col, numRows) {
+  sheet.getRange(row, col, numRows || 1, 1).setNumberFormat('@');
+}
+
+function sheetTimestamp_(val) {
+  if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+    return val.toISOString();
+  }
+  return String(val || '');
+}
