@@ -84,10 +84,16 @@ function handleBudgetGet_(ss, req) {
   monthSet[currentMonthMt_()] = true;
   monthSet[month] = true;
 
+  overlayFundLinksOnTransactions_(ss);
+  txTable = readTable_(getTab_(ss, 'Transactions'));
+
   var monthTxs = [];
   var excludedCount = 0;
   var incomeTotal = 0;
   var incomeCount = 0;
+  var fundLinks = readFundTxLinks_(ss);
+  var fundLinkByTx = {};
+  for (var fl = 0; fl < fundLinks.length; fl++) fundLinkByTx[fundLinks[fl].tx_id] = fundLinks[fl];
 
   for (var k = 0; k < txTable.rows.length; k++) {
     var tr = txTable.rows[k];
@@ -115,6 +121,8 @@ function handleBudgetGet_(ss, req) {
       exclude_reason: String(tr.exclude_reason || ''),
       type: isIncome ? 'income' : 'expense',
       is_split: dedupeKey.indexOf(':split') !== -1 || dedupeKey.indexOf('split:') === 0,
+      direction: txDirectionFromKey_(dedupeKey),
+      fund_id: fundLinkByTx[String(tr.tx_id || '')] ? fundLinkByTx[String(tr.tx_id || '')].fund_id : '',
       created_at: String(tr.created_at || ''),
       updated_at: String(tr.updated_at || '')
     };
@@ -208,7 +216,8 @@ function handleBudgetGet_(ss, req) {
     sinking_funds: readSinkingFunds_(ss).map(publicFund_),
     today: todayMt_()
   };
-  return attachMonthIncome_(ss, payload);
+  payload = attachMonthIncome_(ss, payload);
+  return attachSavingsToBudget_(ss, payload);
 }
 
 function handleTxAdd_(ss, req) {
@@ -272,10 +281,12 @@ function handleTxUpdate_(ss, req) {
   if (!isFinite(amount) || amount <= 0) {
     throw makeError_('VALIDATION', 'Amount must be greater than 0');
   }
+  var requestedFundId = req.fund_id !== undefined ? String(req.fund_id || '').trim() : null;
+  var existingLink = findFundTxLink_(readFundTxLinks_(ss), txId);
   var category = req.category !== undefined ? String(req.category).trim() : String(found.category);
   if (String(req.type || '').trim().toLowerCase() === 'income') category = INCOME_CATEGORY_NAME_;
   if (isIncomeCategory_(category)) category = INCOME_CATEGORY_NAME_;
-  if (!category) throw makeError_('VALIDATION', 'Category cannot be empty');
+  if (!category && !requestedFundId) throw makeError_('VALIDATION', 'Category cannot be empty');
 
   var wasExcluded = isExcludedCell_(found.excluded);
   var excluded = req.excluded !== undefined ? isTruthy_(req.excluded) : wasExcluded;
@@ -286,6 +297,35 @@ function handleTxUpdate_(ss, req) {
       excludeReason = '';
       // Restoring an import-excluded inflow/transfer that has no real category.
       if (category.toLowerCase() === 'excluded') category = 'Giving & Misc';
+    }
+  }
+
+  if (requestedFundId) {
+    var linkedFund = findFund_(readSinkingFunds_(ss), requestedFundId);
+    if (!linkedFund) throw makeError_('NOT_FOUND', 'Sinking fund not found: ' + requestedFundId);
+    if (!req.match_action) {
+      var preview = previewFundMatch_(ss, found, requestedFundId);
+      if (preview.needs_match_choice) {
+        return {
+          needs_match_choice: true,
+          message: preview.message,
+          candidates: preview.candidates,
+          transaction: txRowToPublic_(found)
+        };
+      }
+    }
+    category = linkedFund.name;
+    excluded = true;
+    excludeReason = 'sinking_fund';
+  } else if (existingLink && (req.category !== undefined || req.excluded !== undefined || req.fund_id !== undefined)) {
+    var previousLink = existingLink;
+    undoFundCategorization_(ss, txId, false);
+    if (req.category === undefined) {
+      category = previousLink.previous_category || String(found.category || 'Giving & Misc');
+    }
+    if (req.excluded === undefined) {
+      excluded = previousLink.previous_excluded;
+      excludeReason = previousLink.previous_reason || '';
     }
   }
   var now = nowIso_();
@@ -317,12 +357,38 @@ function handleTxUpdate_(ss, req) {
       excluded: excluded,
       exclude_reason: excludeReason,
       type: isIncomeCategory_(category) ? 'income' : 'expense',
+      fund_id: requestedFundId || '',
       created_at: String(found.created_at || now),
       updated_at: now
     }
   };
 
+  if (requestedFundId) {
+    var applied = applyFundCategorization_(ss, {
+      tx_id: txId,
+      date: date,
+      month: month,
+      amount: amount,
+      category: String(found.category || ''),
+      excluded: wasExcluded,
+      exclude_reason: String(found.exclude_reason || ''),
+      dedupe_key: String(found.dedupe_key || '')
+    }, requestedFundId, {
+      action: req.match_action,
+      move_id: req.match_move_id,
+      tx_id: req.match_tx_id
+    });
+    if (applied && applied.needs_match_choice) return applied;
+    result.fund_categorized = true;
+    result.fund_matched = !!applied.matched;
+    result.fund_id = requestedFundId;
+    result.transaction.fund_id = requestedFundId;
+    result.transaction.excluded = true;
+    result.transaction.exclude_reason = 'sinking_fund';
+  }
+
   if (isTruthy_(req.remember_merchant)) {
+    if (requestedFundId) throw makeError_('VALIDATION', 'Cannot remember a merchant as a sinking fund');
     var patternSource = String(req.merchant_pattern || '').trim() || description;
     var saved = saveMerchantRule_(ss, patternSource, category);
     result.rule_saved = true;
@@ -340,6 +406,7 @@ function handleTxDelete_(ss, req) {
   var table = readTable_(sheet);
   for (var i = 0; i < table.rows.length; i++) {
     if (String(table.rows[i].tx_id) === txId) {
+      undoFundCategorization_(ss, txId, false);
       sheet.deleteRow(table.rows[i]._row);
       return { deleted: true, tx_id: txId };
     }
@@ -531,7 +598,7 @@ function handleRuleAdd_(ss, req) {
 
 // ── v2: Sinking Funds ───────────────────────────────────────────────────────
 
-var SINKING_HEADERS_ = ['id', 'name', 'goal_amount', 'saved_amount', 'monthly_target', 'target_date', 'icon', 'updated_at'];
+var SINKING_HEADERS_ = ['id', 'name', 'goal_amount', 'saved_amount', 'monthly_target', 'target_date', 'icon', 'updated_at', 'account_id'];
 
 function getSinkingSheet_(ss, createIfMissing) {
   var sheet = ss.getSheetByName('SinkingFunds');
@@ -564,6 +631,7 @@ function fundRowToObj_(r) {
     monthly_target: fundNumber_(r.monthly_target),
     target_date: targetDate,
     icon: String(r.icon || '').trim(),
+    account_id: String(r.account_id || '').trim(),
     updated_at: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
     pct: goal > 0 ? Math.min(100, Math.round((saved / goal) * 1000) / 10) : 0
   };
@@ -615,14 +683,19 @@ function normalizeTargetDate_(val) {
 }
 
 function writeFundRow_(sheet, rowIndex, f) {
-  sheet.getRange(rowIndex, 1, 1, 8).setValues([[
-    f.id, f.name, f.goal_amount, f.saved_amount, f.monthly_target, f.target_date, f.icon, f.updated_at
+  if (sheet.getLastColumn() < 9) {
+    sheet.getRange(1, 9, 1, 1).setValues([['account_id']]);
+  }
+  sheet.getRange(rowIndex, 1, 1, 9).setValues([[
+    f.id, f.name, f.goal_amount, f.saved_amount, f.monthly_target, f.target_date, f.icon, f.updated_at, f.account_id || ''
   ]]);
 }
 
 function handleFundSave_(ss, req) {
   var month = requireFundMonth_(req);
   var sheet = getSinkingSheet_(ss, true);
+  ensureSinkingAccountColumn_(ss);
+  sheet = getSinkingSheet_(ss, true);
   var funds = readSinkingFunds_(ss);
   var id = String(req.id || '').trim();
   var existing = id ? findFund_(funds, id) : null;
@@ -641,6 +714,7 @@ function handleFundSave_(ss, req) {
     monthly_target: req.monthly_target !== undefined ? parseNonNegative_(req.monthly_target, 'monthly_target') : (existing ? existing.monthly_target : 0),
     target_date: req.target_date !== undefined ? normalizeTargetDate_(req.target_date) : (existing ? existing.target_date : ''),
     icon: req.icon !== undefined ? String(req.icon || '').trim().slice(0, 20) : (existing ? existing.icon : 'piggy'),
+    account_id: req.account_id !== undefined ? normalizeAccountId_(req.account_id) : (existing ? (existing.account_id || '') : ''),
     updated_at: now
   };
   if (!fund.icon) fund.icon = 'piggy';
@@ -651,7 +725,7 @@ function handleFundSave_(ss, req) {
   if (existing) {
     writeFundRow_(sheet, existing._row, fund);
   } else {
-    sheet.appendRow([fund.id, fund.name, fund.goal_amount, fund.saved_amount, fund.monthly_target, fund.target_date, fund.icon, fund.updated_at]);
+    writeFundRow_(sheet, sheet.getLastRow() + 1, fund);
   }
   if (delta !== 0) appendFundMove_(ss, month, fund.id, delta, existing ? 'save' : 'create');
   fund.pct = fund.goal_amount > 0 ? Math.min(100, Math.round((fund.saved_amount / fund.goal_amount) * 1000) / 10) : 0;
@@ -687,7 +761,14 @@ function handleFundAdjust_(ss, req) {
   if (kind === 'deposit') {
     assertMonthCanFund_(ss, month, amount);
     fund.saved_amount = roundCents_(fund.saved_amount + amount);
-    appendFundMove_(ss, month, fund.id, amount, 'deposit');
+    if (fund.account_id) {
+      appendFundMoveV2_(ss, month, fund.id, amount, 'deposit', {
+        status: 'pending',
+        account_id: fund.account_id
+      });
+    } else {
+      appendFundMove_(ss, month, fund.id, amount, 'deposit');
+    }
   } else if (kind === 'return') {
     if (amount - fund.saved_amount > 0.001) {
       throw makeError_('VALIDATION', fund.name + ' has only ' + formatMoneyPlain_(fund.saved_amount) + ' saved.');
@@ -806,7 +887,9 @@ function monthFundBudgetTotal_(ss, month) {
   var moves = readFundMoves_(ss);
   var total = 0;
   for (var i = 0; i < moves.length; i++) {
-    if (moves[i].month === month) total = roundCents_(total + moves[i].amount);
+    if (moves[i].month !== month) continue;
+    if (moves[i].kind === 'assign') continue;
+    total = roundCents_(total + moves[i].amount);
   }
   return total;
 }

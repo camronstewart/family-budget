@@ -1,0 +1,281 @@
+'use strict';
+
+const { describe, it, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadBackend, defaultSeed } = require('../gas-harness.js');
+
+function monthSummary(api, month) {
+  return api.call('budget.get', { month }).data.summary;
+}
+
+function account(api, id) {
+  return api.call('budget.get', { month: '2026-12' }).data.savings_accounts.find((a) => a.account_id === id);
+}
+
+function fund(api, id) {
+  return api.call('budget.get', { month: '2026-12' }).data.sinking_funds.find((f) => f.id === id);
+}
+
+function seedWithSavings() {
+  const seed = defaultSeed();
+  seed.SinkingFunds = [
+    ['id', 'name', 'goal_amount', 'saved_amount', 'monthly_target', 'target_date', 'icon', 'updated_at', 'account_id'],
+    ['fund_trips', 'Family Trips', 6000, 0, 250, '', 'plane', '', 'm1_hysa'],
+    ['fund_car', 'Car Replacement', 8000, 0, 200, '', 'car', '', 'm1_hysa'],
+    ['fund_gifts', 'Christmas & Gifts', 1500, 0, 100, '', 'gift', '', 'm1_hysa'],
+    ['fund_demo', 'Car repair', 1200, 400, 100, '2027-06', 'car', '', '']
+  ];
+  seed.SavingsBalances = [
+    ['account_id', 'account_name', 'balance', 'last_updated'],
+    ['m1_hysa', 'M1 High-Yield Savings', 10000, '2026-12-26T12:00:00.000Z'],
+    ['schwab_family', 'Schwab Family Saving', 2400, '2026-12-26T12:00:00.000Z'],
+    ['navy_federal', 'Navy Federal savings', '', '']
+  ];
+  seed.SavingsAccounts = [
+    ['account_id', 'account_name', 'minimum_balance', 'updated_at'],
+    ['m1_hysa', 'M1 High-Yield Savings', 3000, '2026-12-26T12:00:00.000Z']
+  ];
+  seed.Transactions.push(
+    ['tx_dec_save_out', '2026-12-20', '2026-12', 'Sample transfer to savings', 250, 'Excluded', 'plaid', '2026-12-20|sample transfer to savings|-25000|1', true, 'savings_investment', '2026-12-20T00:00:00.000Z', '2026-12-20T00:00:00.000Z'],
+    ['tx_dec_save_in', '2026-12-20', '2026-12', 'Sample savings deposit', 250, 'Excluded', 'plaid', '2026-12-20|sample savings deposit|25000|1', true, 'savings_investment', '2026-12-20T00:00:00.000Z', '2026-12-20T00:00:00.000Z'],
+    ['tx_dec_card', '2026-12-21', '2026-12', 'Sample credit card payment', 180, 'Excluded', 'fold_csv', '2026-12-21|sample credit card payment|-18000|1', true, 'card_payoff', '2026-12-21T00:00:00.000Z', '2026-12-21T00:00:00.000Z']
+  );
+  return seed;
+}
+
+describe('savings account linking for sinking funds', () => {
+  let api;
+  beforeEach(() => { api = loadBackend({ seed: seedWithSavings() }); });
+
+  it('shows actual balance, minimum, available, and missing balances honestly', () => {
+    const m1 = account(api, 'm1_hysa');
+    assert.equal(m1.balance, 10000);
+    assert.equal(m1.minimum_balance, 3000);
+    assert.equal(m1.available_for_funds, 7000);
+    assert.equal(m1.balance_missing, false);
+    assert.equal(m1.last_updated, '2026-12-26T12:00:00.000Z');
+
+    const navy = account(api, 'navy_federal');
+    assert.equal(navy.balance, null);
+    assert.equal(navy.balance_missing, true);
+    assert.equal(navy.available_for_funds, null);
+    assert.equal(navy.unassigned, null);
+  });
+
+  it('assigns existing savings without changing the month budget', () => {
+    const before = monthSummary(api, '2026-12');
+    const res = api.call('savings.allocate', {
+      account_id: 'm1_hysa',
+      minimum_balance: 3000,
+      allocations: [
+        { fund_id: 'fund_trips', amount: 3000 },
+        { fund_id: 'fund_car', amount: 2000 },
+        { fund_id: 'fund_gifts', amount: 1000 }
+      ]
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.data.account.unassigned, 1000);
+    assert.equal(res.data.account.over_allocated, false);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 3000);
+    const after = monthSummary(api, '2026-12');
+    assert.equal(after.left_to_spend, before.left_to_spend);
+    assert.equal(after.assigned_to_savings, before.assigned_to_savings);
+    assert.equal(fund(api, 'fund_demo').saved_amount, 400);
+  });
+
+  it('warns when allocations exceed money above the minimum', () => {
+    const res = api.call('savings.allocate', {
+      account_id: 'm1_hysa',
+      allocations: [
+        { fund_id: 'fund_trips', amount: 4000 },
+        { fund_id: 'fund_car', amount: 2500 },
+        { fund_id: 'fund_gifts', amount: 1000 }
+      ]
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.data.account.over_allocated, true);
+    assert.equal(res.data.account.over_amount, 500);
+    assert.match(res.data.warning, /exceed/i);
+  });
+
+  it('rejects savings accounts that are not on the allowlist', () => {
+    const res = api.call('fund.link', { id: 'fund_demo', account_id: 'm1_checking' });
+    assert.equal(res.ok, false);
+    assert.match(res.error.message, /M1 High-Yield Savings/);
+  });
+
+  it('linked monthly deposits reduce the month and stay pending', () => {
+    api.call('savings.allocate', {
+      account_id: 'm1_hysa',
+      allocations: [{ fund_id: 'fund_trips', amount: 3000 }]
+    });
+    const before = monthSummary(api, '2026-12');
+    const res = api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'deposit' });
+    assert.equal(res.ok, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 3250);
+    assert.equal(fund(api, 'fund_trips').pending_amount, 250);
+    const after = monthSummary(api, '2026-12');
+    assert.equal(after.left_to_spend, before.left_to_spend - 250);
+    const moves = api.ss.getSheetByName('FundMoves');
+    assert.equal(moves.data[1][1], '2026-12');
+    assert.equal(moves.data[1][7], 'pending');
+  });
+
+  it('categorizes an excluded synced transfer onto a fund and deducts that month', () => {
+    const before = monthSummary(api, '2026-12');
+    const res = api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    assert.equal(res.ok, true);
+    assert.equal(res.data.fund_matched, false);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+    const after = monthSummary(api, '2026-12');
+    assert.equal(after.left_to_spend, before.left_to_spend - 250);
+    assert.equal(after.total_spent, before.total_spent);
+    const tx = api.call('budget.get', { month: '2026-12' }).data.transactions.find((t) => t.tx_id === 'tx_dec_save_out');
+    assert.equal(tx.fund_id, 'fund_trips');
+    assert.equal(tx.excluded, true);
+    assert.equal(tx.direction, 'out');
+  });
+
+  it('asks before linking the incoming side and does not deduct twice', () => {
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    const mid = monthSummary(api, '2026-12');
+    const preview = api.call('tx.update', { tx_id: 'tx_dec_save_in', fund_id: 'fund_trips' });
+    assert.equal(preview.ok, true);
+    assert.equal(preview.data.needs_match_choice, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+    const paired = api.call('tx.update', {
+      tx_id: 'tx_dec_save_in',
+      fund_id: 'fund_trips',
+      match_action: 'link',
+      match_tx_id: 'tx_dec_save_out'
+    });
+    assert.equal(paired.data.fund_matched, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+    assert.equal(monthSummary(api, '2026-12').left_to_spend, mid.left_to_spend);
+  });
+
+  it('does not auto-match a pending deposit to an unrelated same-amount transfer', () => {
+    api.call('fund.link', { id: 'fund_trips', account_id: 'm1_hysa' });
+    api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'deposit' });
+    const seedRow = api.ss.getSheetByName('Transactions');
+    seedRow.appendRow(['tx_unrelated_250', '2026-12-26', '2026-12', 'Sample unrelated internal transfer', 250, 'Excluded', 'plaid', '2026-12-26|sample unrelated internal transfer|-25000|1', true, 'internal_transfer', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z']);
+    const afterGet = api.call('budget.get', { month: '2026-12' }).data;
+    const unrelated = afterGet.transactions.find((t) => t.tx_id === 'tx_unrelated_250');
+    assert.equal(unrelated.fund_id, '');
+    assert.equal(fund(api, 'fund_trips').pending_amount, 250);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+
+    const preview = api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    assert.equal(preview.data.needs_match_choice, true);
+    const linked = api.call('tx.update', {
+      tx_id: 'tx_dec_save_out',
+      fund_id: 'fund_trips',
+      match_action: 'link',
+      match_move_id: preview.data.candidates[0].move_id
+    });
+    assert.equal(linked.data.fund_matched, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+    assert.equal(fund(api, 'fund_trips').pending_amount, 0);
+  });
+
+  it('asks when direction is unknown and a same-amount fund transfer already exists', () => {
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    api.ss.getSheetByName('Transactions').appendRow(['tx_unknown_dir', '2026-12-21', '2026-12', 'Sample unknown direction transfer', 250, 'Excluded', 'manual', '', true, 'savings_investment', '2026-12-21T00:00:00.000Z', '2026-12-21T00:00:00.000Z']);
+    const preview = api.call('tx.update', { tx_id: 'tx_unknown_dir', fund_id: 'fund_trips' });
+    assert.equal(preview.data.needs_match_choice, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+    const separate = api.call('tx.update', { tx_id: 'tx_unknown_dir', fund_id: 'fund_trips', match_action: 'separate' });
+    assert.equal(separate.data.fund_matched, false);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 500);
+  });
+
+  it('lets the user count an opposite same-amount transfer separately', () => {
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    const preview = api.call('tx.update', { tx_id: 'tx_dec_save_in', fund_id: 'fund_trips' });
+    assert.equal(preview.data.needs_match_choice, true);
+    api.call('tx.update', { tx_id: 'tx_dec_save_in', fund_id: 'fund_trips', match_action: 'separate' });
+    assert.equal(fund(api, 'fund_trips').saved_amount, 500);
+  });
+
+  it('undoes a fund categorization and restores the month', () => {
+    const before = monthSummary(api, '2026-12');
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    const undone = api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: '' });
+    assert.equal(undone.ok, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 0);
+    assert.equal(monthSummary(api, '2026-12').left_to_spend, before.left_to_spend);
+    const tx = api.call('budget.get', { month: '2026-12' }).data.transactions.find((t) => t.tx_id === 'tx_dec_save_out');
+    assert.equal(tx.category, 'Excluded');
+    assert.equal(tx.excluded, true);
+    assert.equal(tx.fund_id, '');
+  });
+
+  it('undoing the counted side also restores the paired side', () => {
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    api.call('tx.update', { tx_id: 'tx_dec_save_in', fund_id: 'fund_trips', match_action: 'link', match_tx_id: 'tx_dec_save_out' });
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: '' });
+    const data = api.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(fund(api, 'fund_trips').saved_amount, 0);
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_save_out').fund_id, '');
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_save_in').fund_id, '');
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_save_out').category, 'Excluded');
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_dec_save_in').category, 'Excluded');
+  });
+
+  it('does not warn that pending deposits over-allocate before the bank balance rises', () => {
+    api.call('savings.allocate', {
+      account_id: 'm1_hysa',
+      allocations: [
+        { fund_id: 'fund_trips', amount: 3000 },
+        { fund_id: 'fund_car', amount: 2000 },
+        { fund_id: 'fund_gifts', amount: 2000 }
+      ]
+    });
+    api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'deposit' });
+    const m1 = account(api, 'm1_hysa');
+    assert.equal(m1.pending_total, 250);
+    assert.equal(m1.over_allocated, false);
+  });
+
+  it('leaves credit card payments excluded until the user categorizes them', () => {
+    const tx = api.call('budget.get', { month: '2026-12' }).data.transactions.find((t) => t.tx_id === 'tx_dec_card');
+    assert.equal(tx.excluded, true);
+    assert.equal(tx.exclude_reason, 'card_payoff');
+    assert.equal(tx.fund_id, '');
+    assert.equal(monthSummary(api, '2026-12').assigned_to_savings, 0);
+  });
+
+  it('restores a user fund categorization if a later sync rewrites the transaction row', () => {
+    api.call('tx.update', { tx_id: 'tx_dec_save_out', fund_id: 'fund_trips' });
+    const sheet = api.ss.getSheetByName('Transactions');
+    const row = sheet.data.find((r) => r[0] === 'tx_dec_save_out');
+    row[5] = 'Excluded';
+    row[8] = true;
+    row[9] = 'savings_investment';
+    const tx = api.call('budget.get', { month: '2026-12' }).data.transactions.find((t) => t.tx_id === 'tx_dec_save_out');
+    assert.equal(tx.fund_id, 'fund_trips');
+    assert.equal(tx.exclude_reason, 'sinking_fund');
+    assert.equal(fund(api, 'fund_trips').saved_amount, 250);
+  });
+
+  it('works for imported CSV transfers with signed dedupe keys', () => {
+    const csv = 'date,desc,amount\n2026-12-22,Sample savings transfer,-75\n';
+    const imported = api.call('csv.import', { files: [csv] });
+    assert.equal(imported.ok, true);
+    const tx = api.call('budget.get', { month: '2026-12' }).data.transactions.find((t) => t.description === 'Sample savings transfer');
+    assert.equal(tx.excluded, true);
+    assert.equal(tx.direction, 'out');
+    const before = monthSummary(api, '2026-12');
+    api.call('tx.update', { tx_id: tx.tx_id, fund_id: 'fund_gifts' });
+    assert.equal(fund(api, 'fund_gifts').saved_amount, 75);
+    assert.equal(monthSummary(api, '2026-12').left_to_spend, before.left_to_spend - 75);
+  });
+
+  it('keeps unlinked fund deposits on the existing month path', () => {
+    const before = monthSummary(api, '2026-12');
+    api.call('fund.adjust', { id: 'fund_demo', month: '2026-12', amount: 50, kind: 'deposit' });
+    assert.equal(fund(api, 'fund_demo').saved_amount, 450);
+    assert.equal(fund(api, 'fund_demo').pending_amount, 0);
+    assert.equal(monthSummary(api, '2026-12').left_to_spend, before.left_to_spend - 50);
+  });
+});

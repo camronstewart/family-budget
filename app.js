@@ -28,8 +28,20 @@
     sweepSplit: false,
     sweepFundId: '',
     incomeMode: 'actual',
-    loading: false
+    loading: false,
+    view: 'month',
+    savingsAccountId: 'm1_hysa',
+    fundAccountId: '',
+    txSelectedFundId: '',
+    pendingFundMatch: null
   };
+
+  const SAVINGS_ACCOUNTS = [
+    { account_id: 'm1_hysa', name: 'M1 High-Yield Savings' },
+    { account_id: 'schwab_family', name: 'Schwab Family Saving' },
+    { account_id: 'navy_federal', name: 'Navy Federal savings' }
+  ];
+  const FUND_BAR_COLORS = ['#1c1917', '#78716c', '#d97706', '#2563eb', '#15803d'];
 
   const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
   const isIncomeTx = (tx) => !!tx && (tx.type === 'income' || String(tx.category || '').toLowerCase() === 'income');
@@ -223,6 +235,8 @@
     renderBuckets(state.data.buckets || []);
     renderSinkingFunds(state.data.sinking_funds || []);
     renderTransactions(state.data.transactions || []);
+    if (state.view === 'savings') renderSavingsOverview();
+    if (state.view === 'savings-setup') renderSavingsSetup(false);
   }
 
   function renderHero(summary) {
@@ -546,22 +560,29 @@
     resetSplitPanel();
     updateExcludeButton(tx);
     $('tx-category-pills').parentElement.hidden = income;
+    $('tx-fund-field').hidden = income;
+    state.txSelectedFundId = tx.fund_id || '';
+    state.pendingFundMatch = null;
+    $('tx-match-choice').hidden = true;
+    $('btn-undo-fund-tx').hidden = !tx.fund_id;
 
     const buckets = spendingBuckets((state.data && state.data.buckets) || []);
     const pick = async (newCat) => {
       state.txSelectedCategory = newCat;
+      state.txSelectedFundId = '';
       if ($('tx-remember').checked) {
         renderCategoryPills($('tx-category-pills'), buckets, newCat, pick);
         updateRememberPreview();
         return;
       }
-      if (newCat === tx.category) {
+      if (newCat === tx.category && !tx.fund_id) {
         $('sheet-tx').close();
         return;
       }
       await applyTxCategory(tx, newCat, false);
     };
-    renderCategoryPills($('tx-category-pills'), buckets, tx.category, pick);
+    renderCategoryPills($('tx-category-pills'), buckets, tx.fund_id ? '' : tx.category, pick);
+    renderTxFundPills(tx);
 
     $('sheet-tx').showModal();
   }
@@ -753,8 +774,90 @@
     if (on) updateRememberPreview();
   }
 
+  function renderTxFundPills(tx) {
+    const wrap = $('tx-fund-pills');
+    wrap.innerHTML = '';
+    const funds = (state.data && state.data.sinking_funds) || [];
+    funds.forEach((fund) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cat-pill' + (tx.fund_id === fund.id ? ' is-selected' : '');
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', tx.fund_id === fund.id ? 'true' : 'false');
+      const name = document.createElement('span');
+      name.className = 'cat-pill-name';
+      name.textContent = fund.name;
+      btn.appendChild(name);
+      btn.addEventListener('click', async () => {
+        if (tx.fund_id === fund.id) {
+          $('sheet-tx').close();
+          return;
+        }
+        await applyTxFund(tx, fund.id);
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  function showMatchChoice(tx, fundId, res) {
+    state.pendingFundMatch = { tx: tx, fundId: fundId, candidates: res.candidates || [] };
+    $('tx-match-choice').hidden = false;
+    $('tx-match-message').textContent = res.message || 'This amount may already be counted.';
+  }
+
+  async function finishTxFund(tx, fundId, extra) {
+    const payload = Object.assign({ tx_id: tx.tx_id, fund_id: fundId }, extra || {});
+    const res = await api('tx.update', payload);
+    if (res && res.needs_match_choice) {
+      showMatchChoice(tx, fundId, res);
+      return;
+    }
+    $('sheet-tx').close();
+    const fund = ((state.data && state.data.sinking_funds) || []).find((f) => f.id === fundId);
+    showToast(res && res.fund_matched
+      ? 'Linked to ' + ((fund && fund.name) || 'sinking fund') + ' · already counted'
+      : 'Moved ' + formatMoney(tx.amount, true) + ' to ' + ((fund && fund.name) || 'sinking fund'));
+    await loadBudget();
+  }
+
+  async function applyTxFund(tx, fundId) {
+    try {
+      await finishTxFund(tx, fundId);
+    } catch (err) {
+      showToast(err.message || 'Could not move this transfer');
+    }
+  }
+
+  async function resolveMatchChoice(action) {
+    const pending = state.pendingFundMatch;
+    if (!pending) return;
+    const candidate = (pending.candidates || [])[0] || {};
+    try {
+      await finishTxFund(pending.tx, pending.fundId, {
+        match_action: action,
+        match_move_id: candidate.move_id || '',
+        match_tx_id: candidate.tx_id || ''
+      });
+    } catch (err) {
+      showToast(err.message || 'Could not move this transfer');
+    }
+  }
+
+  async function undoTxFund() {
+    const tx = state.editingTx;
+    if (!tx || !tx.fund_id) return;
+    try {
+      await api('tx.update', { tx_id: tx.tx_id, fund_id: '' });
+      $('sheet-tx').close();
+      showToast('Undid sinking fund transfer');
+      await loadBudget();
+    } catch (err) {
+      showToast(err.message || 'Could not undo this transfer');
+    }
+  }
+
   async function applyTxCategory(tx, newCat, remember) {
-    const payload = { tx_id: tx.tx_id, category: newCat };
+    const payload = { tx_id: tx.tx_id, category: newCat, fund_id: '' };
     if (remember) {
       payload.remember_merchant = true;
       payload.merchant_pattern = $('tx-merchant-pattern').value.trim() || suggestMerchantKeyword(tx.description);
@@ -856,6 +959,8 @@
       const sub = document.createElement('span');
       sub.className = 'fund-sub tabular';
       const bits = [];
+      if (f.account_name) bits.push('In ' + f.account_name);
+      if (Number(f.pending_amount) > 0) bits.push(formatMoney(f.pending_amount, true) + ' pending');
       if (Number(f.monthly_target) > 0) bits.push(formatMoney(f.monthly_target) + '/mo');
       bits.push(Math.round(pct) + '%');
       if (f.target_date) bits.push('by ' + formatFundDate(f.target_date));
@@ -925,15 +1030,44 @@
     const isDeposit = state.fundAdjustMode === 'deposit';
     const isReturn = !isDeposit && state.fundUseMode === 'return';
 
+    const accountCard = $('fund-adjust-account');
+    const summary = $('fund-adjust-summary');
     if (isDeposit) {
-      $('sheet-fund-adjust-title').textContent = 'Deposit to ' + fund.name;
-      source.textContent = 'This money comes from ' + monthLabel + '.';
+      $('sheet-fund-adjust-title').textContent = fund.account_name ? 'Deposit' : ('Deposit to ' + fund.name);
+      source.hidden = !!fund.account_name;
+      source.textContent = fund.account_name ? '' : ('This money comes from ' + monthLabel + '.');
       const after = round2(available - typed);
-      preview.textContent = 'Available now ' + formatMoney(available, true) + '. After this deposit ' + formatMoney(after, true) + '.';
+      preview.textContent = fund.account_name ? '' : ('Available now ' + formatMoney(available, true) + '. After this deposit ' + formatMoney(after, true) + '.');
+      preview.hidden = !!fund.account_name;
+      if (fund.account_name) {
+        accountCard.hidden = false;
+        $('fund-adjust-account-name').textContent = 'Goes to ' + fund.account_name;
+        summary.hidden = false;
+        summary.innerHTML = '';
+        [
+          [formatMonthLabel(state.month).split(' ')[0] + ' left to spend', formatMoney(available, true) + ' → ' + formatMoney(after, true)],
+          [fund.name, formatMoney(fund.saved_amount, true) + ' → ' + formatMoney(round2(Number(fund.saved_amount || 0) + typed), true)],
+          ['Pending transfer to ' + fund.account_name.replace(' High-Yield Savings', '').replace(' Family Saving', '').replace(' savings', ''), formatMoney(typed, true)]
+        ].forEach((pair) => {
+          const row = document.createElement('div');
+          row.className = 'deposit-summary-row tabular';
+          row.innerHTML = '<span></span><strong></strong>';
+          row.firstChild.textContent = pair[0];
+          row.lastChild.textContent = pair[1];
+          summary.appendChild(row);
+        });
+      } else {
+        accountCard.hidden = true;
+        summary.hidden = true;
+      }
       saveBtn.textContent = 'Save deposit';
       saveBtn.className = 'action-btn action-primary full-width';
     } else if (isReturn) {
       $('sheet-fund-adjust-title').textContent = 'Return from ' + fund.name;
+      accountCard.hidden = true;
+      summary.hidden = true;
+      preview.hidden = false;
+      source.hidden = false;
       source.textContent = 'This puts money back into ' + monthLabel + ' available to spend.';
       const after = round2(available + typed);
       preview.textContent = 'Available now ' + formatMoney(available, true) + '. After this return ' + formatMoney(after, true) + '.';
@@ -941,6 +1075,10 @@
       saveBtn.className = 'action-btn action-primary full-width';
     } else {
       $('sheet-fund-adjust-title').textContent = 'Spend from ' + fund.name;
+      accountCard.hidden = true;
+      summary.hidden = true;
+      preview.hidden = false;
+      source.hidden = false;
       source.textContent = 'Spending uses money already set aside in this fund. ' + monthLabel + ' available stays the same.';
       preview.textContent = formatMoney(fund.saved_amount, true) + ' saved. ' + monthLabel + ' available stays ' + formatMoney(available, true) + '.';
       saveBtn.textContent = 'Save spend';
@@ -953,7 +1091,9 @@
     state.fundAdjustMode = mode;
     state.fundUseMode = 'spend';
     const isDeposit = mode === 'deposit';
-    $('sheet-fund-adjust-sub').textContent = formatMoney(fund.saved_amount, true) + ' saved of ' + formatMoney(fund.goal_amount) + ' goal';
+    $('sheet-fund-adjust-sub').textContent = fund.account_name
+      ? (fund.name + ' · ' + formatMoney(fund.saved_amount, true) + ' saved')
+      : (formatMoney(fund.saved_amount, true) + ' saved of ' + formatMoney(fund.goal_amount) + ' goal');
     $('fund-adjust-modes').hidden = isDeposit;
     setFundUseMode('spend');
     const input = $('fund-adjust-amount');
@@ -968,8 +1108,12 @@
     const quick = $('fund-adjust-quick');
     quick.innerHTML = '';
     const opts = [];
-    if (isDeposit && Number(fund.monthly_target) > 0) opts.push(Number(fund.monthly_target));
-    [25, 50, 100].forEach((n) => { if (!opts.includes(n)) opts.push(n); });
+    if (fund.account_name && isDeposit) {
+      [50, 100, 250].forEach((n) => opts.push(n));
+    } else {
+      if (isDeposit && Number(fund.monthly_target) > 0) opts.push(Number(fund.monthly_target));
+      [25, 50, 100].forEach((n) => { if (!opts.includes(n)) opts.push(n); });
+    }
     if (!isDeposit && Number(fund.saved_amount) > 0) opts.push(Number(fund.saved_amount));
     opts.slice(0, 4).forEach((n, i) => {
       const b = document.createElement('button');
@@ -1018,7 +1162,9 @@
       $('sheet-fund-adjust').close();
       const newSaved = res && res.fund ? res.fund.saved_amount : null;
       let toast = '';
-      if (kind === 'deposit') toast = 'Deposited ' + formatMoney(amount, true) + ' to ' + fund.name + ' from ' + monthLabel;
+      if (kind === 'deposit') toast = fund.account_name
+        ? 'Deposited ' + formatMoney(amount, true) + ' to ' + fund.name + ' · pending transfer'
+        : 'Deposited ' + formatMoney(amount, true) + ' to ' + fund.name + ' from ' + monthLabel;
       else if (kind === 'return') toast = 'Returned ' + formatMoney(amount, true) + ' from ' + fund.name + ' to ' + monthLabel;
       else toast = 'Spent ' + formatMoney(amount, true) + ' from ' + fund.name;
       if (newSaved !== null) toast += ' · ' + formatMoney(newSaved) + ' saved';
@@ -1064,6 +1210,8 @@
     $('fund-error').hidden = true;
     $('fund-saved-help').textContent = 'Saved so far comes from ' + formatMonthLabel(state.month) + '. Raising it uses that month\'s available money. Lowering it returns money to that month.';
     state.fundIcon = fund && fund.icon ? fund.icon : 'piggy';
+    state.fundAccountId = fund && fund.account_id ? fund.account_id : '';
+    renderFundAccountPicker(state.fundAccountId);
     renderFundIconPicker(state.fundIcon);
     const del = $('btn-delete-fund');
     del.hidden = !fund;
@@ -1102,6 +1250,7 @@
       monthly_target: monthly,
       target_date: $('fund-date').value || '',
       icon: state.fundIcon || 'piggy',
+      account_id: state.fundAccountId || '',
       month: state.month
     };
     if (state.editingFund) payload.id = state.editingFund.id;
@@ -1699,6 +1848,304 @@
     }
   }
 
+  function savingsAccounts() {
+    return (state.data && state.data.savings_accounts) || [];
+  }
+
+  function accountById(id) {
+    return savingsAccounts().find((a) => a.account_id === id) || null;
+  }
+
+  function formatUpdated(iso) {
+    if (!iso) return 'Balance not updated yet';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return 'Updated ' + iso;
+    return 'Updated ' + new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+  }
+
+  function showMonthView() {
+    state.view = 'month';
+    $('savings-view').hidden = true;
+    $('savings-setup-view').hidden = true;
+    $('app-view').hidden = false;
+  }
+
+  function showSavingsView() {
+    state.view = 'savings';
+    $('app-view').hidden = true;
+    $('savings-setup-view').hidden = true;
+    $('savings-view').hidden = false;
+    renderSavingsOverview();
+  }
+
+  function showSavingsSetup(accountId) {
+    state.view = 'savings-setup';
+    if (accountId) state.savingsAccountId = accountId;
+    $('app-view').hidden = true;
+    $('savings-view').hidden = true;
+    $('savings-setup-view').hidden = false;
+    renderSavingsSetup(true);
+  }
+
+  function renderAllocBar(account) {
+    const bar = document.createElement('div');
+    bar.className = 'alloc-bar';
+    const balance = account.balance_missing ? 0 : Number(account.balance || 0);
+    const min = Number(account.minimum_balance || 0);
+    const funds = account.funds || [];
+    if (balance > 0) {
+      const minSeg = document.createElement('span');
+      minSeg.className = 'alloc-seg is-min';
+      minSeg.style.width = Math.min(100, (min / balance) * 100) + '%';
+      bar.appendChild(minSeg);
+      funds.forEach((f, i) => {
+        const seg = document.createElement('span');
+        seg.className = 'alloc-seg';
+        seg.style.background = FUND_BAR_COLORS[i % FUND_BAR_COLORS.length];
+        seg.style.width = Math.max(0, (Number(f.saved_amount || 0) / balance) * 100) + '%';
+        bar.appendChild(seg);
+      });
+      const used = min + funds.reduce((s, f) => s + Number(f.saved_amount || 0), 0);
+      const free = Math.max(0, balance - used);
+      if (free > 0) {
+        const seg = document.createElement('span');
+        seg.className = 'alloc-seg is-free';
+        seg.style.width = (free / balance) * 100 + '%';
+        bar.appendChild(seg);
+      }
+    }
+    return bar;
+  }
+
+  function renderSavingsOverview() {
+    const wrap = $('savings-overview');
+    wrap.innerHTML = '';
+    const accounts = savingsAccounts();
+    accounts.forEach((account) => {
+      const card = document.createElement('section');
+      card.className = 'hero-card savings-account-card';
+      const head = document.createElement('div');
+      head.className = 'savings-account-head';
+      head.innerHTML = '<span class="savings-account-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span>';
+      const titles = document.createElement('div');
+      titles.innerHTML = '<div class="savings-account-name"></div><div class="savings-account-meta"></div><div class="savings-account-updated"></div>';
+      titles.children[0].textContent = account.name;
+      titles.children[1].textContent = account.balance_missing ? 'No balance from bank sync yet' : 'Actual balance from bank sync';
+      titles.children[2].textContent = account.balance_missing ? '' : formatUpdated(account.last_updated);
+      head.appendChild(titles);
+      card.appendChild(head);
+
+      const label = document.createElement('div');
+      label.className = 'savings-balance-label';
+      label.textContent = 'Actual balance';
+      const bal = document.createElement('div');
+      bal.className = 'savings-balance tabular' + (account.balance_missing ? ' missing-balance' : '');
+      bal.textContent = account.balance_missing ? 'Balance unavailable' : formatMoney(account.balance);
+      card.append(label, bal);
+      if (!account.balance_missing) card.appendChild(renderAllocBar(account));
+
+      const minLine = document.createElement('div');
+      minLine.className = 'savings-line';
+      minLine.innerHTML = '<span>Minimum balance, kept aside</span><strong class="tabular"></strong>';
+      minLine.lastChild.textContent = '-' + formatMoney(account.minimum_balance);
+      const avail = document.createElement('div');
+      avail.className = 'savings-line';
+      avail.innerHTML = '<span>Available for sinking funds</span><strong class="tabular"></strong>';
+      avail.lastChild.textContent = account.available_for_funds === null ? 'Waiting for bank sync' : formatMoney(account.available_for_funds);
+      card.append(minLine, avail);
+      wrap.appendChild(card);
+
+      const assignHead = document.createElement('div');
+      assignHead.className = 'section-head';
+      assignHead.innerHTML = '<h2 class="section-title"></h2>';
+      assignHead.firstChild.textContent = account.available_for_funds === null
+        ? 'Allocations'
+        : ('Where the ' + formatMoney(account.available_for_funds) + ' is assigned');
+      const adjust = document.createElement('button');
+      adjust.type = 'button';
+      adjust.className = 'text-btn';
+      adjust.textContent = 'Adjust';
+      adjust.addEventListener('click', () => showSavingsSetup(account.account_id));
+      assignHead.appendChild(adjust);
+      wrap.appendChild(assignHead);
+
+      const list = document.createElement('div');
+      list.className = 'surface-list';
+      (account.funds || []).forEach((f, i) => {
+        const row = document.createElement('div');
+        row.className = 'savings-assign-row';
+        row.innerHTML = '<span class="fund-icon"></span><span class="color-dot"></span><span class="fund-name"></span><strong class="tabular"></strong>';
+        row.querySelector('.fund-icon').innerHTML = fundIcon(f.icon);
+        row.querySelector('.color-dot').style.background = FUND_BAR_COLORS[i % FUND_BAR_COLORS.length];
+        row.querySelector('.fund-name').textContent = f.name;
+        row.querySelector('strong').textContent = formatMoney(f.saved_amount);
+        list.appendChild(row);
+      });
+      const unassigned = document.createElement('div');
+      unassigned.className = 'savings-assign-row';
+      unassigned.innerHTML = '<span class="fund-icon"></span><span><span class="fund-name">Unassigned</span><div class="fund-account-sub">Not set aside for a fund yet</div></span><strong class="tabular"></strong>';
+      unassigned.querySelector('strong').textContent = account.unassigned === null ? '—' : formatMoney(account.unassigned);
+      list.appendChild(unassigned);
+      wrap.appendChild(list);
+
+      if (account.over_allocated) {
+        const warn = document.createElement('p');
+        warn.className = 'inline-alert';
+        warn.setAttribute('role', 'alert');
+        warn.textContent = 'Allocations exceed the ' + formatMoney(account.available_for_funds) + ' above the minimum by ' + formatMoney(account.over_amount) + '.';
+        wrap.appendChild(warn);
+      }
+      if (account.pending_total > 0) {
+        const pending = document.createElement('p');
+        pending.className = 'assign-help';
+        pending.textContent = formatMoney(account.pending_total, true) + ' is pending transfer until the bank sync shows it.';
+        wrap.appendChild(pending);
+      }
+    });
+    const note = document.createElement('p');
+    note.className = 'assign-help';
+    note.textContent = 'Assigning money that\'s already in savings doesn\'t change this month\'s left to spend.';
+    wrap.appendChild(note);
+  }
+
+  function renderFundAccountPicker(selected) {
+    const wrap = $('fund-account-pills');
+    wrap.innerHTML = '';
+    const options = [{ account_id: '', name: 'Not linked' }].concat(SAVINGS_ACCOUNTS);
+    options.forEach((acct) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cat-pill' + ((selected || '') === acct.account_id ? ' is-selected' : '');
+      btn.setAttribute('role', 'radio');
+      btn.textContent = acct.name;
+      btn.addEventListener('click', () => {
+        state.fundAccountId = acct.account_id;
+        renderFundAccountPicker(acct.account_id);
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  function setupAllocationsFromInputs() {
+    const out = [];
+    document.querySelectorAll('#setup-fund-rows input[data-fund-id]').forEach((inp) => {
+      out.push({ fund_id: inp.dataset.fundId, amount: round2(parseMoneyInput(inp.value) || 0) });
+    });
+    return out;
+  }
+
+  function updateSetupMath() {
+    const account = accountById(state.savingsAccountId);
+    if (!account) return;
+    const minimum = parseMoneyInput($('setup-minimum').value) || 0;
+    const allocs = setupAllocationsFromInputs();
+    const allocated = round2(allocs.reduce((s, a) => s + a.amount, 0));
+    const available = account.balance_missing ? null : round2(Math.max(0, Number(account.balance) - minimum));
+    const unassigned = available === null ? null : round2(available - allocated);
+    $('setup-minimum-help').textContent = account.balance_missing
+      ? 'Kept aside before any sinking funds are counted. Bank balance is not available yet.'
+      : ('Kept aside before any sinking funds are counted. ' + formatMoney(account.balance) + ' − ' + formatMoney(minimum) + ' = ' + formatMoney(available) + ' available.');
+    $('setup-assign-heading').textContent = available === null ? 'Assign sinking funds' : ('Assign the ' + formatMoney(available));
+    const bar = $('setup-alloc-bar');
+    bar.innerHTML = '';
+    const fake = Object.assign({}, account, {
+      minimum_balance: minimum,
+      funds: allocs.map((a) => {
+        const fund = ((state.data && state.data.sinking_funds) || []).find((f) => f.id === a.fund_id) || {};
+        return { saved_amount: a.amount, name: fund.name };
+      })
+    });
+    if (!account.balance_missing) bar.appendChild(renderAllocBar(fake));
+    const line = document.createElement('div');
+    line.className = 'savings-line';
+    line.innerHTML = '<span></span><strong class="tabular"></strong>';
+    line.firstChild.textContent = available === null ? 'Unassigned' : ('Unassigned of ' + formatMoney(available));
+    line.lastChild.textContent = unassigned === null ? '—' : formatMoney(unassigned);
+    bar.appendChild(line);
+    const warn = $('setup-over-warning');
+    if (available !== null && allocated - available > 0.001) {
+      warn.hidden = false;
+      warn.textContent = 'Allocations exceed the ' + formatMoney(available) + ' above the minimum by ' + formatMoney(allocated - available) + '.';
+    } else {
+      warn.hidden = true;
+    }
+  }
+
+  function renderSavingsSetup(resetFields) {
+    const list = $('setup-account-list');
+    list.innerHTML = '';
+    savingsAccounts().forEach((account) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'setup-account-row' + (account.account_id === state.savingsAccountId ? ' is-selected' : '');
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', account.account_id === state.savingsAccountId ? 'true' : 'false');
+      btn.innerHTML = '<span class="setup-radio" aria-hidden="true"></span><span class="fund-name"></span><strong class="tabular"></strong>';
+      btn.querySelector('.fund-name').textContent = account.name;
+      btn.querySelector('strong').textContent = account.balance_missing ? 'Unavailable' : formatMoney(account.balance);
+      btn.addEventListener('click', () => {
+        state.savingsAccountId = account.account_id;
+        renderSavingsSetup(true);
+      });
+      list.appendChild(btn);
+    });
+    const account = accountById(state.savingsAccountId) || savingsAccounts()[0];
+    if (account && resetFields) $('setup-minimum').value = String(account.minimum_balance || 0);
+    const funds = ((state.data && state.data.sinking_funds) || []).filter((f) => f.account_id === state.savingsAccountId);
+    const rows = $('setup-fund-rows');
+    rows.innerHTML = '';
+    $('setup-empty-funds').hidden = funds.length > 0;
+    funds.forEach((f, i) => {
+      const row = document.createElement('label');
+      row.className = 'setup-fund-row';
+      row.innerHTML = '<span class="fund-icon"></span><span class="color-dot"></span><span class="fund-name"></span><span class="setup-fund-input"><span class="amount-prefix">$</span><input class="setup-amount-input tabular" inputmode="decimal" /></span>';
+      row.querySelector('.fund-icon').innerHTML = fundIcon(f.icon);
+      row.querySelector('.color-dot').style.background = FUND_BAR_COLORS[i % FUND_BAR_COLORS.length];
+      row.querySelector('.fund-name').textContent = f.name;
+      const input = row.querySelector('input');
+      input.dataset.fundId = f.id;
+      input.value = String(f.saved_amount || 0);
+      input.setAttribute('aria-label', f.name + ' allocation');
+      input.addEventListener('input', updateSetupMath);
+      rows.appendChild(row);
+    });
+    $('setup-error').hidden = true;
+    updateSetupMath();
+  }
+
+  async function saveAllocations() {
+    const errEl = $('setup-error');
+    const minimum = parseMoneyInput($('setup-minimum').value);
+    if (!isFinite(minimum) || minimum < 0) {
+      errEl.textContent = 'Enter a minimum balance of $0 or more.';
+      errEl.hidden = false;
+      return;
+    }
+    const allocations = setupAllocationsFromInputs();
+    if (allocations.some((a) => !isFinite(a.amount) || a.amount < 0)) {
+      errEl.textContent = 'Each allocation must be $0 or more.';
+      errEl.hidden = false;
+      return;
+    }
+    const btn = $('btn-save-allocations');
+    btn.disabled = true;
+    try {
+      const res = await api('savings.allocate', {
+        account_id: state.savingsAccountId,
+        minimum_balance: minimum,
+        allocations: allocations
+      });
+      await loadBudget();
+      showSavingsView();
+      showToast(res && res.warning ? res.warning : 'Saved allocations · month left to spend unchanged');
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not save allocations.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   function wireEvents() {
     $('btn-prev-month').addEventListener('click', () => {
       state.month = shiftMonth(state.month, -1);
@@ -1768,6 +2215,14 @@
     $('btn-save-tx').addEventListener('click', saveTxSheet);
     $('tx-remember').addEventListener('change', (e) => setRemember(e.target.checked));
     $('tx-merchant-pattern').addEventListener('input', updateRememberPreview);
+    $('btn-open-savings').addEventListener('click', showSavingsView);
+    $('btn-savings-back').addEventListener('click', showMonthView);
+    $('btn-setup-back').addEventListener('click', showSavingsView);
+    $('btn-save-allocations').addEventListener('click', saveAllocations);
+    $('setup-minimum').addEventListener('input', updateSetupMath);
+    $('btn-undo-fund-tx').addEventListener('click', undoTxFund);
+    $('btn-match-link').addEventListener('click', () => resolveMatchChoice('link'));
+    $('btn-match-separate').addEventListener('click', () => resolveMatchChoice('separate'));
     $('btn-add-fund').addEventListener('click', () => openFundSheet(null));
     $('form-fund').addEventListener('submit', submitFundForm);
     $('btn-delete-fund').addEventListener('click', handleDeleteFund);

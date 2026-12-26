@@ -246,6 +246,78 @@ test('balance month keeps sinking fund deposits in savings', async ({ page }) =>
   await expect(page.locator('#hero-amount')).toHaveText('$4,039.48');
 });
 
+test('savings overview shows balance, minimum, allocations, and unassigned', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await page.click('#btn-open-savings');
+  await expect(page.locator('#savings-view')).toBeVisible();
+  await expect(page.locator('#savings-view')).toContainText('M1 High-Yield Savings');
+  await expect(page.locator('#savings-view')).toContainText('$10,000');
+  await expect(page.locator('#savings-view')).toContainText('Available for sinking funds');
+  await expect(page.locator('#savings-view')).toContainText('$7,000');
+  await expect(page.locator('#savings-view')).toContainText('Family Trips');
+  await expect(page.locator('#savings-view')).toContainText('Unassigned');
+  await expect(page.locator('#savings-view')).toContainText('$1,000');
+  await expect(page.locator('#savings-view')).toContainText('doesn\'t change this month\'s left to spend');
+});
+
+test('adjusting allocations recalculates and does not change available to spend', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  const before = await page.locator('#hero-amount').textContent();
+  await page.click('#btn-open-savings');
+  await page.getByRole('button', { name: 'Adjust' }).first().click();
+  await expect(page.locator('#savings-setup-view')).toBeVisible();
+  await page.locator('#setup-fund-rows input[data-fund-id="fund_car"]').fill('2500');
+  await expect(page.locator('#setup-alloc-bar')).toContainText('$500');
+  await page.click('#btn-save-allocations');
+  await expect(page.locator('#savings-view')).toContainText('$2,500');
+  await page.click('#btn-savings-back');
+  await expect(page.locator('#hero-amount')).toHaveText(before);
+});
+
+test('linked deposit shows pending transfer and lowers left to spend', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await page.getByRole('button', { name: 'Deposit to Family Trips' }).click();
+  await expect(page.locator('#fund-adjust-account')).toContainText('Goes to M1 High-Yield Savings');
+  await page.fill('#fund-adjust-amount', '250');
+  await expect(page.locator('#fund-adjust-summary')).toContainText('Pending transfer');
+  await page.click('#btn-save-fund-adjust');
+  await expect(page.locator('#funds-list')).toContainText('Family Trips');
+  await expect(page.locator('#funds-list')).toContainText('$250.00 pending');
+  await expect(page.locator('#hero-amount')).not.toHaveText('$4,089.48');
+});
+
+test('excluded transfer can be categorized to a sinking fund and undone', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await page.click('#btn-review-excluded');
+  await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
+  await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Family Trips' }).click();
+  await expect(page.locator('#hero-spent-line')).toContainText('Savings $250');
+  await page.click('#btn-review-excluded');
+  await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
+  await page.click('#btn-undo-fund-tx');
+  await expect(page.locator('#hero-spent-line')).toContainText('Savings $0');
+});
+
+test('categorizing a transfer asks before linking a pending deposit', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await page.getByRole('button', { name: 'Deposit to Family Trips' }).click();
+  await page.fill('#fund-adjust-amount', '250');
+  await page.click('#btn-save-fund-adjust');
+  await expect(page.locator('#funds-list')).toContainText('$250.00 pending');
+  await page.click('#btn-review-excluded');
+  await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
+  await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Family Trips' }).click();
+  await expect(page.locator('#tx-match-choice')).toBeVisible();
+  await page.click('#btn-match-link');
+  await expect(page.locator('#funds-list')).not.toContainText('$250.00 pending');
+  await expect(page.locator('#hero-spent-line')).toContainText('Savings $250');
+});
+
 test('failed load shows retry', async ({ page, request }) => {
   await request.post('/test/fail-next', { data: { action: 'budget.get' } });
   await page.addInitScript(() => {

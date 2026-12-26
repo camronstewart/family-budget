@@ -33,6 +33,10 @@
 - Tap **−** to spend money already in the fund, or switch to **Return to budget** to put money back into the selected month.
 - Tap a fund's name to edit it. Raising **Saved so far** takes money from the selected month; lowering it returns money to that month. Deleting a fund returns its saved amount to the selected month (tap twice to confirm).
 - Tap **+ Add** to create a new fund. Any starting saved amount comes from the selected month.
+- Tap **Savings accounts** to see each linked account's synced balance, minimum kept aside, fund allocations, and unassigned money. Tap **Adjust** to change the minimum or allocations. Assigning money already in savings does not change this month's Available to spend.
+- Link a fund to M1 High-Yield Savings, Schwab Family Saving, or Navy Federal savings from the fund editor. A deposit to a linked fund comes from the month you are viewing and stays pending until the bank transfer appears.
+- To record a bank transfer that is already in the transaction list, tap it and choose the sinking fund. This works for excluded transfers too. If both sides of the transfer are listed, or you already recorded the deposit, the app links them instead of counting the money twice. Tap **Undo sinking fund transfer** to reverse it.
+- If a savings balance has not been synced yet, the account shows that the balance is unavailable. The app does not invent a balance.
 
 ## 7. Switch Months
 - Tap **<** or **>** beside the month name at the top to view another month's Left to Spend, income, categories, and transactions.
