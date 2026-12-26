@@ -204,6 +204,142 @@ describe('new categories, review moves, refunds, and review banner', () => {
     assert.equal(api.context.formatMoneyPlain_(0), '$0.00');
   });
 
+  it('matches abbreviated bank descriptions and common merchants without grocery or vehicle-gas false positives', () => {
+    const seed = releaseSeed();
+    const rows = [
+      ['tx_sf_city', 'Spanish fk city', 'Bills & Home'],
+      ['tx_enbridge', 'ENBRIDGE GAS', 'Bills & Home'],
+      ['tx_ins', 'AMERICAN GEN LIF INS_PAYMT', 'Bills & Home'],
+      ['tx_debt', 'DEPT EDUCATION STUDENT LN', 'Giving & Misc'],
+      ['tx_ytv', 'GOOGLE *YOUTUBETV', 'Fun & Trips'],
+      ['tx_grok', 'GROK XAI', 'Fun & Trips'],
+      ['tx_porkbun', 'PORKBUN.COM', 'Bills & Home'],
+      ['tx_anthro', 'Anthropologie', 'Shopping & Family'],
+      ['tx_xero', 'SP SHOPXEROSHOES', 'Shopping & Family'],
+      ['tx_carters', 'carters, Inc.', 'Shopping & Family'],
+      ['tx_macys', 'MACYS MARKETPLACE', 'Shopping & Family'],
+      ['tx_quinn', 'SP QFORQUINN', 'Shopping & Family'],
+      ['tx_hart', 'SP SALT AND HART', 'Shopping & Family'],
+      ['tx_shell', 'SHELL OIL 1234', 'Gas & Auto'],
+      ['tx_smiths', 'SMITHS FOOD AND DRUG', 'Groceries']
+    ];
+    rows.forEach((row, idx) => {
+      const day = String(10 + (idx % 10)).padStart(2, '0');
+      seed.Transactions.push([
+        row[0], '2026-12-' + day, '2026-12', row[1], 12.34, row[2], 'plaid',
+        '2026-12-' + day + '|' + row[1].toLowerCase() + '|-1234|1', false, '',
+        '2026-12-' + day + 'T00:00:00.000Z', '2026-12-' + day + 'T00:00:00.000Z'
+      ]);
+    });
+    seed.Transactions.push([
+      'tx_gift_touched', '2026-12-21', '2026-12', 'Sportsman warehouse gift card', 40, 'Shopping & Family', 'plaid',
+      '2026-12-21|sportsman warehouse gift card|-4000|1', false, '',
+      '2026-12-21T00:00:00.000Z', '2026-12-22T00:00:00.000Z'
+    ]);
+    const api = loadBackend({ seed });
+    const suggestions = api.call('budget.get', { month: '2026-12' }).data.move_suggestions;
+    const byId = {};
+    suggestions.forEach((s) => { byId[s.tx_id] = s; });
+    assert.equal(byId.tx_sf_city.to_category, 'Utilities');
+    assert.equal(byId.tx_enbridge.to_category, 'Utilities');
+    assert.equal(byId.tx_ins.to_category, 'Insurance');
+    assert.equal(byId.tx_debt.to_category, 'Debt');
+    assert.equal(byId.tx_ytv.to_category, 'Subscriptions');
+    assert.equal(byId.tx_grok.to_category, 'Subscriptions');
+    assert.equal(byId.tx_porkbun.to_category, 'Subscriptions');
+    ['tx_anthro', 'tx_xero', 'tx_carters', 'tx_macys', 'tx_quinn', 'tx_hart'].forEach((id) => {
+      assert.equal(byId[id].to_category, 'Clothing');
+      assert.equal(byId[id].selected, true);
+    });
+    assert.equal(byId.tx_shell, undefined);
+    assert.equal(byId.tx_smiths, undefined);
+    assert.equal(byId.tx_gift_touched.selected, false);
+    assert.equal(byId.tx_gift_touched.to_category, 'Gifts & Holidays');
+    assert.deepEqual(
+      suggestions.map((s) => s.to_category).filter((cat, idx, all) => all.indexOf(cat) === idx),
+      ['Medical', 'Utilities', 'Insurance', 'Debt', 'Subscriptions', 'Clothing', 'Gifts & Holidays']
+    );
+
+    const imported = loadBackend();
+    imported.call('csv.import', { files: ['date,desc,amount\n2026-12-22,ENBRIDGE GAS,-18.20\n2026-12-22,SHELL OIL 1234,-22.10\n2026-12-22,Sample grocery market,-31.00\n'] });
+    const afterImport = imported.call('budget.get', { month: '2026-12' }).data.transactions;
+    assert.equal(afterImport.find((t) => t.description === 'ENBRIDGE GAS').category, 'Utilities');
+    assert.equal(afterImport.find((t) => t.description === 'SHELL OIL 1234').category, 'Gas & Auto');
+    assert.equal(afterImport.find((t) => t.description === 'Sample grocery market').category, 'Groceries');
+  });
+
+  it('does not offer refund marking for outflows or unclear inflows, and defaults to a matching purchase', () => {
+    const seed = releaseSeed();
+    seed.Transactions.push(
+      ['tx_out_review', '2026-12-21', '2026-12', 'Sample unclear outflow', 18, 'Excluded', 'plaid', '2026-12-21|sample unclear outflow|-1800|1', true, 'needs review: unknown outflow', '2026-12-21T00:00:00.000Z', '2026-12-21T00:00:00.000Z'],
+      ['tx_micro', '2026-12-21', '2026-12', 'ACCTVERIFY MICRO DEPOSIT', 0.12, 'Excluded', 'plaid', '2026-12-21|acctverify micro deposit|12|1', true, 'needs review: unclear credit', '2026-12-21T00:00:00.000Z', '2026-12-21T00:00:00.000Z'],
+      ['tx_bank_pay', '2026-12-21', '2026-12', 'Sample bank payment thank you', 50, 'Excluded', 'plaid', '2026-12-21|sample bank payment thank you|5000|1', true, 'needs review: unclear credit', '2026-12-21T00:00:00.000Z', '2026-12-21T00:00:00.000Z']
+    );
+    const api = loadBackend({ seed });
+    const data = api.call('budget.get', { month: '2026-12' }).data;
+    const refund = data.transactions.find((t) => t.tx_id === 'tx_dec_refund_old');
+    assert.equal(refund.refund_eligible, true);
+    assert.equal(refund.suggested_refund_category, 'Shopping & Family');
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_out_review').refund_eligible, false);
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_micro').refund_eligible, false);
+    assert.equal(data.transactions.find((t) => t.tx_id === 'tx_bank_pay').refund_eligible, false);
+    assert.equal(api.call('tx.refund', { tx_id: 'tx_out_review', category: 'Groceries', mark_refund: true }).ok, false);
+    assert.equal(api.call('tx.refund', { tx_id: 'tx_micro', category: 'Groceries', mark_refund: true }).ok, false);
+    const before = api.call('budget.get', { month: '2026-12' }).data.summary.total_spent;
+    assert.equal(api.call('tx.refund', { tx_id: 'tx_dec_refund_old', category: '', mark_refund: true }).ok, false);
+    const marked = api.call('tx.refund', { tx_id: 'tx_dec_refund_old', category: refund.suggested_refund_category, mark_refund: true });
+    assert.equal(marked.ok, true);
+    assert.equal(api.call('budget.get', { month: '2026-12' }).data.summary.total_spent, before - 20);
+  });
+
+  it('resumes a partial Apply so transactions and targets stay consistent', () => {
+    const api = loadBackend({ seed: releaseSeed() });
+    const before = api.call('budget.get', { month: '2026-12' }).data;
+    const sheet = api.ss.getSheetByName('Targets');
+    const originalGetRange = sheet.getRange.bind(sheet);
+    let writes = 0;
+    sheet.getRange = function() {
+      const range = originalGetRange.apply(sheet, arguments);
+      const setValues = range.setValues.bind(range);
+      range.setValues = function(values) {
+        writes += 1;
+        if (writes === 2) throw new Error('Synthetic target write failure');
+        return setValues(values);
+      };
+      return range;
+    };
+    const first = api.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-partial-1'
+    });
+    assert.equal(first.ok, false);
+    sheet.getRange = originalGetRange;
+    const retry = api.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-partial-1'
+    });
+    assert.equal(retry.ok, true);
+    const after = api.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(after.transactions.find((t) => t.tx_id === 'tx_dec_dental').category, 'Medical');
+    assert.equal(after.transactions.find((t) => t.tx_id === 'tx_dec_util').category, 'Utilities');
+    assert.equal(after.buckets.find((b) => b.category === 'Medical').target, 80);
+    assert.equal(after.buckets.find((b) => b.category === 'Utilities').target, 120);
+    assert.equal(after.summary.assigned_to_spend, before.summary.assigned_to_spend);
+    assert.deepEqual(after.buckets.map((b) => b.category), before.buckets.map((b) => b.category));
+    const again = api.call('moves.apply', {
+      month: '2026-12',
+      tx_ids: ['tx_dec_dental', 'tx_dec_util'],
+      move_targets: true,
+      request_id: 'req-partial-1'
+    });
+    assert.equal(again.data.reused, true);
+    assert.equal(api.call('budget.get', { month: '2026-12' }).data.buckets.find((b) => b.category === 'Medical').target, 80);
+  });
+
   it('keeps sinking fund links when applying unrelated category moves', () => {
     const api = loadBackend({ seed: releaseSeed() });
     api.call('tx.update', { tx_id: 'tx_dec_xfer', fund_id: 'fund_demo' });

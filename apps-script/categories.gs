@@ -44,15 +44,17 @@ var CASHBACK_DESC_RE_ = /\b(cashback|cash back|reward redemption|rewards?)\b/i;
 var REFUND_DESC_RE_ = /\b(refund|reversal|returned merchandise|purchase return|credit voucher|merchandise return)\b/i;
 var CARD_FEE_DESC_RE_ = /\b(annual fee|membership fee|card fee|late fee)\b/i;
 var GIFT_CARD_DESC_RE_ = /\bgift\s*cards?\b/i;
-var VEHICLE_GAS_RE_ = /\b(shell|chevron|exxon|mobil|bp|fuel|gas station|gasoline|circle k|speedway|pilot|love'?s)\b/i;
+var VEHICLE_GAS_RE_ = /\b(shell|chevron|exxon|mobil|bp|fuel|gas station|gasoline|circle k|speedway|pilot|maverik|sinclair|love'?s)\b/i;
+var GROCERY_DESC_RE_ = /\b(grocery|groceries|supermarket|kroger|smiths|harmons|costco|walmart|wal mart|trader joe|whole foods|aldi|winco)\b/i;
+var UNCLEAR_INFLOW_RE_ = /\b(micro.?deposit|acctverify|account verify|verification|trial deposit|prenote)\b/i;
 
 var NEW_CATEGORY_MATCHERS_ = [
   { category: 'Medical', clear: true, pattern: /\b(dental|dentist|orthodont|medical|doctor|hospital|clinic|urgent care|pharmacy|pediatric|optometr|vision center|cvs pharmacy|walgreens)\b/i },
-  { category: 'Utilities', clear: true, pattern: /\b(city utilities|utilities|electric(ity)?|water bill|sewer|trash|garbage|internet|comcast|xfinity|spectrum|verizon fios|gas utility|natural gas|gas bill)\b/i },
-  { category: 'Insurance', clear: true, pattern: /\b(insurance|geico|state farm|allstate|progressive|usaa insurance)\b/i },
-  { category: 'Debt', clear: true, pattern: /\b(student loan|student loans|navient|nelnet|fedloan|loan payment|debt payment|personal loan)\b/i },
-  { category: 'Subscriptions', clear: true, pattern: /\b(netflix|spotify|hulu|disney\+|disney plus|youtube premium|icloud|adobe|github|dropbox|domain renewal|subscription)\b/i },
-  { category: 'Clothing', clear: true, pattern: /\b(clothing|shoe store|shoes|nike|old navy|nordstrom|gap|foot locker|uniqlo|h&m|ross dress)\b/i },
+  { category: 'Utilities', clear: true, pattern: /\b(city utilities|utilities|electric|electricity|water bill|sewer|trash|garbage|internet|comcast|xfinity|spectrum|verizon fios|gas utility|natural gas|gas bill|enbridge|dominion energy|rocky mountain power|questar|spanish fork|spanish fk)\b/i },
+  { category: 'Insurance', clear: true, pattern: /\b(insurance|geico|state farm|allstate|progressive|usaa insurance|lif ins|life ins|ins paymt|ins payment|ins pymt)\b/i },
+  { category: 'Debt', clear: true, pattern: /\b(student loan|student loans|student ln|dept education|dept of education|navient|nelnet|fedloan|loan payment|debt payment|personal loan)\b/i },
+  { category: 'Subscriptions', clear: true, pattern: /\b(netflix|spotify|hulu|disney\+|disney plus|youtube premium|youtube tv|youtubetv|icloud|adobe|github|dropbox|domain renewal|subscription|porkbun|grok|xai)\b/i },
+  { category: 'Clothing', clear: true, pattern: /(clothing|shoe store|\bshoes\b|nike|old navy|nordstrom|\bgap\b|foot locker|uniqlo|h&m|ross dress|anthropologie|xero\s*shoes|shopxeroshoes|carters|carter s|macys|macy s|qforquinn|salt and hart)/i },
   { category: 'Gifts & Holidays', clear: true, pattern: /\b(gift shop|gifts|holiday|christmas|hanukkah|wrapping paper)\b/i }
 ];
 
@@ -95,9 +97,7 @@ function mergeCanonicalBuckets_(bucketMap, bucketList, defaultsByCat, overridesB
   for (var i = 0; i < SPENDING_CATEGORIES_.length; i++) {
     var meta = SPENDING_CATEGORIES_[i];
     if (bucketMap[meta.category]) {
-      if (!bucketMap[meta.category].sort_order || bucketMap[meta.category].sort_order === 99) {
-        bucketMap[meta.category].sort_order = meta.sort_order;
-      }
+      bucketMap[meta.category].sort_order = meta.sort_order;
       if (!bucketMap[meta.category].color || bucketMap[meta.category].color === '#475569') {
         bucketMap[meta.category].color = meta.color;
       }
@@ -158,17 +158,30 @@ function recordCategoryEdit_(ss, txId, category) {
   else sheet.appendRow(values);
 }
 
+function normalizeMerchantText_(desc) {
+  return String(desc || '')
+    .toLowerCase()
+    .replace(/[_*#./,]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function looksLikeVehicleGas_(desc) {
-  return VEHICLE_GAS_RE_.test(String(desc || ''));
+  var text = normalizeMerchantText_(desc);
+  if (/\b(enbridge|gas utility|natural gas|gas bill)\b/i.test(text)) return false;
+  return VEHICLE_GAS_RE_.test(text);
+}
+
+function looksLikeGrocery_(desc) {
+  return GROCERY_DESC_RE_.test(normalizeMerchantText_(desc));
 }
 
 function matchNewCategory_(desc) {
-  var text = String(desc || '');
-  if (looksLikeVehicleGas_(text) && !/\b(gas utility|natural gas|gas bill)\b/i.test(text)) {
-    return null;
-  }
+  var raw = String(desc || '');
+  var text = normalizeMerchantText_(raw);
+  if (looksLikeVehicleGas_(raw)) return null;
   for (var a = 0; a < AMBIGUOUS_MATCHERS_.length; a++) {
-    if (AMBIGUOUS_MATCHERS_[a].pattern.test(text)) {
+    if (AMBIGUOUS_MATCHERS_[a].pattern.test(raw) || AMBIGUOUS_MATCHERS_[a].pattern.test(text)) {
       return {
         category: AMBIGUOUS_MATCHERS_[a].category,
         clear: false,
@@ -178,9 +191,14 @@ function matchNewCategory_(desc) {
   }
   for (var i = 0; i < NEW_CATEGORY_MATCHERS_.length; i++) {
     var rule = NEW_CATEGORY_MATCHERS_[i];
-    if (!rule.pattern.test(text)) continue;
-    if (rule.category === 'Utilities' && looksLikeVehicleGas_(text)) continue;
+    if (!rule.pattern.test(raw) && !rule.pattern.test(text)) continue;
+    if (rule.category === 'Utilities' && looksLikeVehicleGas_(raw)) continue;
+    if (rule.category === 'Clothing' && looksLikeGrocery_(raw) && !/\b(macys|macy s|carters|anthropologie)\b/i.test(text)) continue;
+    if (rule.category === 'Insurance' && /\bins\b/i.test(text) && !/\b(ins|insurance|geico|allstate|progressive)\b/i.test(text)) continue;
     return { category: rule.category, clear: true, reason: '' };
+  }
+  if (/\bins\b/i.test(text) && /\b(lif|life|paymt|payment|pymt|premium)\b/i.test(text)) {
+    return { category: 'Insurance', clear: true, reason: '' };
   }
   return null;
 }
@@ -215,6 +233,43 @@ function txWasTouchedAfterImport_(row) {
   return !!(created && updated && created !== updated);
 }
 
+var LEGACY_FALLBACK_CATEGORY_RULES_ = [
+  { pattern: '^Credit Card Payment$', exclude: true, exclude_reason: 'card_payoff', category: 'Excluded' },
+  { pattern: 'Transfer|Brokerage', exclude: true, exclude_reason: 'internal_transfer', category: 'Excluded' },
+  { pattern: 'Grocery|Market|Supercenter|Costco|Walmart|Kroger', category: 'Groceries' },
+  { pattern: 'Restaurant|Cafe|Coffee|Pizza|Burger|Grill|Chipotle', category: 'Dining' },
+  { pattern: 'Fuel|Gas|Shell|Chevron|Exxon|Auto', category: 'Gas & Auto' },
+  { pattern: 'Rent|Mortgage|Utility|Electric|Water|Insurance|Internet', category: 'Bills & Home' },
+  { pattern: 'Amazon|Target|Clothing|Pharmacy|Store', category: 'Shopping & Family' },
+  { pattern: 'Hotel|Airline|Flight|Cinema|Movie|Park|Zoo', category: 'Fun & Trips' },
+  { pattern: '.', category: 'Giving & Misc' }
+];
+
+function loadLegacyCategoryRules_(ss) {
+  var settings = readSettingsMap_(ss);
+  var raw = settings.category_rules_json;
+  var parsed = null;
+  if (raw) {
+    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+  }
+  var list = (Array.isArray(parsed) && parsed.length) ? parsed : LEGACY_FALLBACK_CATEGORY_RULES_;
+  return compileRuleList_(list);
+}
+
+function originalAutoCategory_(ss, desc) {
+  var matched = classifyDescription_(desc, loadLegacyCategoryRules_(ss));
+  if (matched && matched.exclude) return '';
+  return String((matched && matched.category) || '');
+}
+
+function userChoseCategory_(ss, row, edits) {
+  var cat = String(row.category || '').trim();
+  if (findCategoryEdit_(edits, String(row.tx_id || ''))) return true;
+  var learned = learnedRuleForDesc_(ss, row.description);
+  if (learned && String(learned.category || '') === cat) return true;
+  return false;
+}
+
 function shouldSkipMoveSuggestion_(ss, row, edits) {
   var source = String(row.source || '').trim().toLowerCase();
   var cat = String(row.category || '').trim();
@@ -224,10 +279,7 @@ function shouldSkipMoveSuggestion_(ss, row, edits) {
   if (isExcludedCell_(row.excluded)) return true;
   if (isRefundReason_(reason)) return true;
   if (reason === 'sinking_fund' || reason === 'user_excluded') return true;
-  if (findCategoryEdit_(edits, String(row.tx_id || ''))) return true;
-  if (txWasTouchedAfterImport_(row)) return true;
-  var learned = learnedRuleForDesc_(ss, row.description);
-  if (learned && String(learned.category || '') === cat) return true;
+  if (userChoseCategory_(ss, row, edits)) return true;
   if (isNewSpendingCategory_(cat)) return true;
   return false;
 }
@@ -263,7 +315,9 @@ function buildMoveSuggestions_(ss, month) {
     });
   }
   out.sort(function(a, b) {
-    if (a.to_category !== b.to_category) return a.to_category.localeCompare(b.to_category);
+    var ai = NEW_CATEGORY_NAMES_.indexOf(a.to_category);
+    var bi = NEW_CATEGORY_NAMES_.indexOf(b.to_category);
+    if (ai !== bi) return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
     if (a.date !== b.date) return a.date < b.date ? 1 : -1;
     return a.tx_id < b.tx_id ? 1 : -1;
   });
@@ -358,13 +412,16 @@ function previewTargetMoves_(ss, month, suggestions, selectedIds) {
   };
 }
 
-function readAppliedMove_(ss, requestId) {
+function findAppliedMoveRow_(ss, requestId) {
   var sheet = ss.getSheetByName('AppliedMoves');
   if (!sheet || !requestId) return null;
   var table = readTable_(sheet);
   for (var i = 0; i < table.rows.length; i++) {
     if (String(table.rows[i].request_id || '') === requestId) {
-      try { return JSON.parse(String(table.rows[i].result_json || '{}')); } catch (e) { return { reused: true }; }
+      var parsed = {};
+      try { parsed = JSON.parse(String(table.rows[i].result_json || '{}')); } catch (e) { parsed = { reused: true }; }
+      parsed._row = table.rows[i]._row;
+      return parsed;
     }
   }
   return null;
@@ -373,7 +430,14 @@ function readAppliedMove_(ss, requestId) {
 function writeAppliedMove_(ss, requestId, month, result) {
   if (!requestId) return;
   var sheet = ensureSheetWithHeaders_(ss, 'AppliedMoves', APPLIED_MOVES_HEADERS_);
-  sheet.appendRow([requestId, month, JSON.stringify(result), nowIso_()]);
+  var existing = findAppliedMoveRow_(ss, requestId);
+  var payload = {};
+  Object.keys(result || {}).forEach(function(k) {
+    if (k !== '_row') payload[k] = result[k];
+  });
+  var values = [requestId, month, JSON.stringify(payload), nowIso_()];
+  if (existing && existing._row) sheet.getRange(existing._row, 1, 1, 4).setValues([values]);
+  else sheet.appendRow(values);
 }
 
 function applyTargetMoves_(ss, month, preview) {
@@ -408,14 +472,75 @@ function handleMovesPreview_(ss, req) {
   };
 }
 
+function applyPlannedMoves_(ss, planned) {
+  var sheet = getTab_(ss, 'Transactions');
+  var table = readTable_(sheet);
+  var moved = [];
+  var now = nowIso_();
+  for (var s = 0; s < planned.length; s++) {
+    var found = findTxRow_(table, planned[s].tx_id);
+    if (!found) continue;
+    if (isExcludedCell_(found.excluded) || isIncomeCategory_(found.category)) continue;
+    if (String(found.category || '') === planned[s].to_category) {
+      moved.push(planned[s].tx_id);
+      continue;
+    }
+    var date = formatSheetDate_(found.date);
+    var txMonth = formatSheetMonth_(found.month) || date.slice(0, 7);
+    writeTransactionRow_(sheet, found._row, [
+      String(found.tx_id),
+      date,
+      txMonth,
+      String(found.description || ''),
+      roundCents_(found.amount),
+      planned[s].to_category,
+      String(found.source || ''),
+      String(found.dedupe_key || ''),
+      false,
+      String(found.exclude_reason || ''),
+      String(found.created_at || now),
+      now
+    ]);
+    moved.push(planned[s].tx_id);
+  }
+  return moved;
+}
+
+function finishMovesApply_(ss, journal) {
+  var moved = applyPlannedMoves_(ss, journal.planned_moves || []);
+  if (journal.move_targets && (journal.preview && journal.preview.rows)) {
+    applyTargetMoves_(ss, journal.month, journal.preview);
+  }
+  var budget = handleBudgetGet_(ss, { month: journal.month });
+  var result = {
+    applied: true,
+    reused: false,
+    status: 'complete',
+    month: journal.month,
+    moved_count: moved.length,
+    moved_ids: moved,
+    move_targets: !!journal.move_targets,
+    preview: journal.preview,
+    planned_moves: journal.planned_moves || [],
+    budget: budget
+  };
+  writeAppliedMove_(ss, journal.request_id, journal.month, result);
+  return result;
+}
+
 function handleMovesApply_(ss, req) {
   var month = normalizeMonth_(req.month);
   if (!month) throw makeError_('VALIDATION', 'month (YYYY-MM) is required');
   var requestId = String(req.request_id || '').trim();
-  var prior = readAppliedMove_(ss, requestId);
-  if (prior && prior.budget) {
+  var prior = findAppliedMoveRow_(ss, requestId);
+  if (prior && prior.status === 'complete' && prior.budget) {
     prior.reused = true;
     return prior;
+  }
+  if (prior && prior.status === 'pending') {
+    var resumed = finishMovesApply_(ss, prior);
+    resumed.reused = true;
+    return resumed;
   }
 
   var txIds = Array.isArray(req.tx_ids) ? req.tx_ids.map(function(id) { return String(id || '').trim(); }).filter(Boolean) : [];
@@ -430,50 +555,19 @@ function handleMovesApply_(ss, req) {
   }
 
   var preview = previewTargetMoves_(ss, month, suggestions, selected.map(function(s) { return s.tx_id; }));
-  var sheet = getTab_(ss, 'Transactions');
-  var table = readTable_(sheet);
-  var moved = [];
-  var now = nowIso_();
-
-  for (var s = 0; s < selected.length; s++) {
-    var found = findTxRow_(table, selected[s].tx_id);
-    if (!found) continue;
-    if (isExcludedCell_(found.excluded) || isIncomeCategory_(found.category)) continue;
-    if (String(found.category || '') === selected[s].to_category) continue;
-    var date = formatSheetDate_(found.date);
-    var txMonth = formatSheetMonth_(found.month) || date.slice(0, 7);
-    writeTransactionRow_(sheet, found._row, [
-      String(found.tx_id),
-      date,
-      txMonth,
-      String(found.description || ''),
-      roundCents_(found.amount),
-      selected[s].to_category,
-      String(found.source || ''),
-      String(found.dedupe_key || ''),
-      false,
-      String(found.exclude_reason || ''),
-      String(found.created_at || now),
-      now
-    ]);
-    moved.push(selected[s].tx_id);
-  }
-
-  if (moveTargets && moved.length) applyTargetMoves_(ss, month, preview);
-
-  var budget = handleBudgetGet_(ss, { month: month });
-  var result = {
-    applied: true,
-    reused: false,
+  var planned = selected.map(function(s) {
+    return { tx_id: s.tx_id, from_category: s.from_category, to_category: s.to_category };
+  });
+  var journal = {
+    request_id: requestId,
+    status: 'pending',
     month: month,
-    moved_count: moved.length,
-    moved_ids: moved,
     move_targets: moveTargets,
     preview: preview,
-    budget: budget
+    planned_moves: planned
   };
-  writeAppliedMove_(ss, requestId, month, result);
-  return result;
+  writeAppliedMove_(ss, requestId, month, journal);
+  return finishMovesApply_(ss, journal);
 }
 
 function classifyImportedSpend_(ss, desc, compiledRules) {
@@ -498,6 +592,80 @@ function refundCategoryForDesc_(ss, desc, compiledRules) {
   return 'Giving & Misc';
 }
 
+function isExistingCardRefundReason_(reason) {
+  var text = String(reason || '').trim().toLowerCase();
+  return text.indexOf('needs review:') === 0 && text.indexOf('card refund/credit') !== -1;
+}
+
+function isIncomingCreditRow_(row) {
+  var direction = String(row.direction || '') || txDirectionFromKey_(row.dedupe_key || row.dedupeKey);
+  if (direction === 'out') return false;
+  if (direction === 'in') return true;
+  return false;
+}
+
+function looksLikeUnclearInflow_(desc) {
+  var text = String(desc || '');
+  if (UNCLEAR_INFLOW_RE_.test(text)) return true;
+  if (typeof CARD_PAYMENT_DESC_RE_ !== 'undefined' && CARD_PAYMENT_DESC_RE_.test(text) && !looksLikeRefundDesc_(text)) return true;
+  return false;
+}
+
+function canMarkRefundRow_(row) {
+  if (!row) return false;
+  if (isIncomeCategory_(row.category)) return false;
+  if (!isExcludedCell_(row.excluded) && row.excluded !== true) return false;
+  var reason = String(row.exclude_reason || '').trim().toLowerCase();
+  if (reason === 'user_excluded' || reason === 'card_payoff' || reason === 'internal_transfer' || reason === 'savings_investment' || reason === 'sinking_fund' || reason === 'loan_disbursement') {
+    return false;
+  }
+  if (looksLikeCashbackDesc_(row.description)) return false;
+  if (!isIncomingCreditRow_(row)) return false;
+  if (looksLikeUnclearInflow_(row.description) && !isExistingCardRefundReason_(row.exclude_reason) && !looksLikeRefundDesc_(row.description)) {
+    return false;
+  }
+  if (isExistingCardRefundReason_(row.exclude_reason)) return true;
+  if (looksLikeRefundDesc_(row.description)) return true;
+  return false;
+}
+
+function merchantTokens_(desc) {
+  return normalizeMerchantText_(desc)
+    .replace(/\b(refund|reversal|credit|return|returned|purchase|merchandise)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(function(tok) { return tok.length >= 3; });
+}
+
+function suggestedRefundCategory_(ss, row) {
+  var tokens = merchantTokens_(row.description);
+  if (!tokens.length) return '';
+  var table = readTable_(getTab_(ss, 'Transactions'));
+  var best = '';
+  var bestScore = 0;
+  var refundAmt = roundCents_(row.amount);
+  for (var i = 0; i < table.rows.length; i++) {
+    var other = table.rows[i];
+    if (String(other.tx_id || '') === String(row.tx_id || '')) continue;
+    if (isExcludedCell_(other.excluded) || isIncomeCategory_(other.category)) continue;
+    if (txDirectionFromKey_(other.dedupe_key) === 'in') continue;
+    var otherTokens = merchantTokens_(other.description);
+    var overlap = 0;
+    for (var t = 0; t < tokens.length; t++) {
+      if (otherTokens.indexOf(tokens[t]) !== -1) overlap++;
+    }
+    if (!overlap) continue;
+    var score = overlap * 10;
+    if (Math.abs(roundCents_(other.amount) - refundAmt) < 0.001) score += 5;
+    if (score > bestScore && isSpendingCategory_(other.category)) {
+      bestScore = score;
+      best = String(other.category || '');
+    }
+  }
+  return best;
+}
+
 function attachCategoryReview_(ss, payload) {
   var month = payload.month;
   var txs = payload.transactions || [];
@@ -507,6 +675,8 @@ function attachCategoryReview_(ss, payload) {
     if (isRefundTx_(txs[i])) {
       txs[i].type = 'refund';
     }
+    txs[i].refund_eligible = canMarkRefundRow_(txs[i]);
+    txs[i].suggested_refund_category = txs[i].refund_eligible ? suggestedRefundCategory_(ss, txs[i]) : '';
     if (txs[i].excluded === true) {
       excluded++;
       if (isNeedsReviewReason_(txs[i].exclude_reason)) needsReview++;

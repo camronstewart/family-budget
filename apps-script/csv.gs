@@ -32,11 +32,11 @@ var FALLBACK_CATEGORY_RULES_ = [
   { pattern: 'Fuel|Gas|Shell|Chevron|Exxon|Auto', category: 'Gas & Auto' },
   { pattern: 'Rent|Mortgage', category: 'Bills & Home' },
   { pattern: 'Dental|Dentist|Doctor|Hospital|Clinic|Pharmacy|Medical', category: 'Medical' },
-  { pattern: 'Utility|Electric|Water Bill|Sewer|Internet|Gas Utility|Natural Gas', category: 'Utilities' },
-  { pattern: 'Insurance', category: 'Insurance' },
-  { pattern: 'Student Loan|Loan Payment', category: 'Debt' },
-  { pattern: 'Netflix|Spotify|Hulu|Subscription', category: 'Subscriptions' },
-  { pattern: 'Clothing|Shoe Store|Nike|Old Navy', category: 'Clothing' },
+  { pattern: 'Utility|Electric|Water Bill|Sewer|Internet|Gas Utility|Natural Gas|Enbridge|Spanish Fork|Spanish Fk', category: 'Utilities' },
+  { pattern: 'Insurance|Lif Ins|Life Ins|Ins Paymt', category: 'Insurance' },
+  { pattern: 'Student Loan|Student Ln|Dept Education|Loan Payment', category: 'Debt' },
+  { pattern: 'Netflix|Spotify|Hulu|Subscription|YouTubeTV|Porkbun|Grok', category: 'Subscriptions' },
+  { pattern: 'Clothing|Shoe Store|Nike|Old Navy|Anthropologie|XeroShoes|Carters|Macys', category: 'Clothing' },
   { pattern: 'Gift Shop|Holiday|Christmas Gift', category: 'Gifts & Holidays' },
   { pattern: 'Amazon|Target|Store', category: 'Shopping & Family' },
   { pattern: 'Hotel|Airline|Flight|Cinema|Movie|Park|Zoo', category: 'Fun & Trips' },
@@ -278,11 +278,11 @@ function compileRuleList_(list) {
 function builtinNewCategoryRules_() {
   return [
     { pattern: 'Dental|Dentist|Doctor|Hospital|Clinic|Pharmacy|Medical|Urgent Care', category: 'Medical' },
-    { pattern: 'City Utilities|Utility|Electric|Water Bill|Sewer|Internet|Gas Utility|Natural Gas|Gas Bill', category: 'Utilities' },
-    { pattern: 'Insurance', category: 'Insurance' },
-    { pattern: 'Student Loan|Loan Payment|Debt Payment', category: 'Debt' },
-    { pattern: 'Netflix|Spotify|Hulu|Disney|Subscription|Domain', category: 'Subscriptions' },
-    { pattern: 'Clothing|Shoe Store|Nike|Old Navy|Nordstrom', category: 'Clothing' },
+    { pattern: 'City Utilities|Utility|Electric|Water Bill|Sewer|Internet|Gas Utility|Natural Gas|Gas Bill|Enbridge|Spanish Fork|Spanish Fk', category: 'Utilities' },
+    { pattern: 'Insurance|Lif Ins|Life Ins|Ins Paymt|Ins Payment', category: 'Insurance' },
+    { pattern: 'Student Loan|Student Ln|Dept Education|Loan Payment|Debt Payment', category: 'Debt' },
+    { pattern: 'Netflix|Spotify|Hulu|Disney|Subscription|Domain|YouTubeTV|YouTube TV|Porkbun|Grok|XAI', category: 'Subscriptions' },
+    { pattern: 'Clothing|Shoe Store|Nike|Old Navy|Nordstrom|Anthropologie|XeroShoes|SHOPXEROSHOES|Carters|Macys|QforQuinn|Salt and Hart', category: 'Clothing' },
     { pattern: 'Gift Shop|Holiday Gift|Christmas Gift|Gifts', category: 'Gifts & Holidays' }
   ];
 }

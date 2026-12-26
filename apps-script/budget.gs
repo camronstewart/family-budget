@@ -461,8 +461,9 @@ function handleTargetSave_(ss, req) {
   }
 
   var now = nowIso_();
-  var sortOrder = existing ? Number(existing.sort_order || 99) : (defaultMeta ? Number(defaultMeta.sort_order || 99) : table.rows.length + 1);
-  var color = existing ? String(existing.color || '#475569') : (defaultMeta ? String(defaultMeta.color || '#475569') : '#475569');
+  var meta = spendingCategoryMeta_(category);
+  var sortOrder = meta ? meta.sort_order : (existing ? Number(existing.sort_order || 99) : (defaultMeta ? Number(defaultMeta.sort_order || 99) : table.rows.length + 1));
+  var color = existing ? String(existing.color || (meta && meta.color) || '#475569') : (defaultMeta ? String(defaultMeta.color || (meta && meta.color) || '#475569') : ((meta && meta.color) || '#475569'));
   var icon = existing ? String(existing.icon || '') : (defaultMeta ? String(defaultMeta.icon || '') : '');
   var values = [monthKey, category, targetAmount, sortOrder, color, icon, now];
 
@@ -879,9 +880,23 @@ function assertCanMarkRefund_(row, category) {
   if (looksLikeCashbackDesc_(desc)) {
     throw makeError_('VALIDATION', 'Cashback and rewards are not purchase refunds');
   }
-  var creditLike = direction === 'in' || isNeedsReviewReason_(row.exclude_reason) || reason === 'income_or_credit' || looksLikeRefundDesc_(desc);
-  if (!creditLike) {
-    throw makeError_('VALIDATION', 'Only an excluded credit or refund can be marked as a refund');
+  if (direction === 'out') {
+    throw makeError_('VALIDATION', 'Only an incoming credit can be marked as a refund');
+  }
+  if (!canMarkRefundRow_({
+    tx_id: row.tx_id,
+    description: row.description,
+    amount: row.amount,
+    category: row.category,
+    excluded: row.excluded,
+    exclude_reason: row.exclude_reason,
+    dedupe_key: row.dedupe_key,
+    direction: direction
+  })) {
+    throw makeError_('VALIDATION', 'Only a genuine incoming purchase refund can be marked as a refund');
+  }
+  if (!category || !isSpendingCategory_(category)) {
+    throw makeError_('VALIDATION', 'Choose a spending category for this refund');
   }
 }
 

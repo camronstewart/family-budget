@@ -2220,11 +2220,14 @@
 
   function canMarkRefund(tx) {
     if (!tx || isIncomeTx(tx) || tx.fund_id) return false;
+    if (tx.refund_eligible === true) return true;
+    if (tx.refund_eligible === false) return false;
     const reason = String(tx.exclude_reason || '').toLowerCase();
+    if (tx.excluded !== true || tx.direction !== 'in') return false;
     if (reason === 'user_excluded' || reason === 'card_payoff' || reason === 'internal_transfer' || reason === 'savings_investment' || reason === 'sinking_fund' || reason === 'loan_disbursement') return false;
-    if (/\b(cashback|cash back|reward)/i.test(tx.description || '')) return false;
+    if (/\b(cashback|cash back|reward|micro.?deposit|acctverify|verification)\b/i.test(tx.description || '')) return false;
     if (isRefundTx(tx)) return false;
-    return tx.excluded === true && (tx.direction === 'in' || reason.indexOf('needs review:') === 0 || reason === 'income_or_credit' || /\b(refund|reversal)\b/i.test(tx.description || ''));
+    return reason.indexOf('card refund/credit') !== -1 || /\b(refund|reversal)\b/i.test(tx.description || '');
   }
 
   function renderRefundBox(tx) {
@@ -2233,17 +2236,23 @@
     box.hidden = !show;
     if (!show) return;
     const buckets = spendingBuckets((state.data && state.data.buckets) || []);
-    state.refundCategory = buckets.some((b) => b.category === tx.category) ? tx.category : ((buckets[0] && buckets[0].category) || 'Giving & Misc');
+    const suggested = tx.suggested_refund_category || '';
+    state.refundCategory = buckets.some((b) => b.category === suggested) ? suggested : '';
     const pick = (cat) => {
       state.refundCategory = cat;
       renderCategoryPills($('tx-refund-pills'), buckets, state.refundCategory, pick);
+      $('btn-mark-refund').disabled = !state.refundCategory;
     };
     renderCategoryPills($('tx-refund-pills'), buckets, state.refundCategory, pick);
+    $('btn-mark-refund').disabled = !state.refundCategory;
   }
 
   async function markTxRefund() {
     const tx = state.editingTx;
-    if (!tx || !state.refundCategory) return;
+    if (!tx || !state.refundCategory) {
+      showToast('Choose a category for this refund');
+      return;
+    }
     const btn = $('btn-mark-refund');
     btn.disabled = true;
     try {
@@ -2330,12 +2339,14 @@
     }
     empty.hidden = true;
     $('moves-apply-bar').hidden = false;
+    const groupOrder = ['Medical', 'Utilities', 'Insurance', 'Debt', 'Subscriptions', 'Clothing', 'Gifts & Holidays'];
     const groups = {};
     suggestions.forEach((s) => {
       if (!groups[s.to_category]) groups[s.to_category] = [];
       groups[s.to_category].push(s);
     });
-    Object.keys(groups).forEach((cat) => {
+    groupOrder.concat(Object.keys(groups).filter((cat) => groupOrder.indexOf(cat) === -1)).forEach((cat) => {
+      if (!groups[cat]) return;
       const section = document.createElement('section');
       section.className = 'section';
       const head = document.createElement('h2');
