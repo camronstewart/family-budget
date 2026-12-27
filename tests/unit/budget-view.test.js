@@ -1,0 +1,157 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const view = require('../../budget-view.js');
+const { loadBackend, defaultSeed, releaseSeed } = require('../gas-harness.js');
+
+describe('color boundaries use exact spent/planned ratios', () => {
+  it('is green at 0% and at 95% inclusive', () => {
+    assert.equal(view.spendLevel(0, 100), 'green');
+    assert.equal(view.spendLevel(95, 100), 'green');
+    assert.equal(view.spendLevel(950, 1000), 'green');
+  });
+
+  it('is yellow just above 95% and at 100% inclusive', () => {
+    assert.equal(view.spendLevel(95.01, 100), 'yellow');
+    assert.equal(view.spendLevel(950.01, 1000), 'yellow');
+    assert.equal(view.spendLevel(100, 100), 'yellow');
+  });
+
+  it('is red just above 100%', () => {
+    assert.equal(view.spendLevel(100.01, 100), 'red');
+    assert.equal(view.spendLevel(1000.01, 1000), 'red');
+  });
+
+  it('does not use a rounded percent for the 95% cutoff', () => {
+    // 95.04% rounds to 95.0% at one decimal, but the exact ratio is above 95%.
+    assert.equal(view.spendLevel(95.04, 100), 'yellow');
+    assert.equal(Math.round((95.04 / 100) * 1000) / 10, 95);
+  });
+
+  it('treats $0 planned as green with no spend and red with any spend', () => {
+    assert.equal(view.spendLevel(0, 0), 'green');
+    assert.equal(view.spendLevel(0.01, 0), 'red');
+    assert.equal(view.spendLevel(12, 0), 'red');
+  });
+});
+
+describe('monthly planned, spent, and remaining totals', () => {
+  it('reconciles category rows with the month total', () => {
+    const buckets = [
+      { category: 'Groceries', target: 100, spent: 40 },
+      { category: 'Dining', target: 50, spent: 55 },
+      { category: 'Income', target: 0, spent: 0 }
+    ];
+    const month = view.monthSpendView(buckets, { total_spent: 95 });
+    assert.equal(month.planned, 150);
+    assert.equal(month.spent, 95);
+    assert.equal(month.remaining, 55);
+    assert.equal(month.otherSpent, 0);
+    assert.equal(month.rows.length, 2);
+  });
+
+  it('keeps spending that is not in a displayed category in the month total', () => {
+    const buckets = [
+      { category: 'Groceries', target: 100, spent: 40 },
+      { category: 'Excluded', target: 0, spent: 12.5 }
+    ];
+    const month = view.monthSpendView(buckets, { total_spent: 52.5 });
+    assert.equal(month.categorySpent, 40);
+    assert.equal(month.otherSpent, 12.5);
+    assert.equal(month.spent, 52.5);
+    assert.equal(month.remaining, 47.5);
+  });
+
+  it('warns when a category is over even if the month total is not', () => {
+    const buckets = [
+      { category: 'Groceries', target: 100, spent: 40 },
+      { category: 'Shopping & Family', target: 50, spent: 62.75 }
+    ];
+    const month = view.monthSpendView(buckets, { total_spent: 102.75 });
+    assert.equal(month.remaining, 47.25);
+    assert.equal(month.overCategories.length, 1);
+    assert.equal(month.overCategories[0].category, 'Shopping & Family');
+    assert.equal(month.overCategories[0].over, 12.75);
+    assert.equal(view.overspendHidesInTotal(month.remaining, month.overCategories), true);
+    assert.match(view.overspendNote(month.overCategories), /Shopping & Family by \$12.75/);
+  });
+});
+
+describe('savings stay separate from spending totals', () => {
+  it('keeps planned savings and savings set aside out of spending planned/spent', () => {
+    const month = view.monthSpendView(
+      [{ category: 'Groceries', target: 600, spent: 86.42 }],
+      { total_spent: 86.42, plan_savings: 200, assigned_to_savings: 250 }
+    );
+    const savings = view.savingsView({ plan_savings: 200, assigned_to_savings: 250 });
+    assert.equal(month.planned, 600);
+    assert.equal(month.spent, 86.42);
+    assert.equal(savings.planned, 200);
+    assert.equal(savings.setAside, 250);
+    assert.equal(savings.remaining, -50);
+  });
+});
+
+describe('backend totals still feed the month view', () => {
+  it('starts from default synthetic spending and ignores excluded transfers', () => {
+    const api = loadBackend();
+    const data = api.call('budget.get', { month: '2026-12' }).data;
+    const month = view.monthSpendView(data.buckets, data.summary);
+    assert.equal(data.summary.total_spent, 110.52);
+    assert.equal(month.spent, 110.52);
+    assert.equal(month.planned, 2900);
+    assert.equal(month.remaining, 2789.48);
+    assert.equal(month.otherSpent, 0);
+    const savings = view.savingsView(data.summary);
+    assert.equal(savings.planned, 0);
+    assert.equal(savings.setAside, 0);
+  });
+
+  it('lets a refund reduce category and month spent without counting as income', () => {
+    const api = loadBackend({ seed: releaseSeed() });
+    const before = api.call('budget.get', { month: '2026-12' }).data;
+    api.call('tx.refund', { tx_id: 'tx_dec_refund_old', category: 'Clothing', mark_refund: true });
+    const after = api.call('budget.get', { month: '2026-12' }).data;
+    const beforeMonth = view.monthSpendView(before.buckets, before.summary);
+    const afterMonth = view.monthSpendView(after.buckets, after.summary);
+    assert.equal(after.summary.received_income, before.summary.received_income);
+    assert.equal(afterMonth.spent, view.round2(beforeMonth.spent - 20));
+    const clothing = after.buckets.find((b) => b.category === 'Clothing');
+    assert.equal(clothing.spent, -20);
+  });
+
+  it('leaves excluded rows out of spent totals', () => {
+    const api = loadBackend();
+    const before = api.call('budget.get', { month: '2026-12' }).data.summary.total_spent;
+    api.call('tx.update', { tx_id: 'tx_dec_groc', excluded: true, exclude_reason: 'user_excluded' });
+    const after = api.call('budget.get', { month: '2026-12' }).data;
+    const month = view.monthSpendView(after.buckets, after.summary);
+    assert.equal(after.summary.total_spent, view.round2(before - 86.42));
+    assert.equal(month.spent, after.summary.total_spent);
+    assert.equal(after.buckets.find((b) => b.category === 'Groceries').spent, 0);
+  });
+
+  it('counts a sinking fund deposit as savings set aside, not spending', () => {
+    const api = loadBackend();
+    api.call('fund.adjust', { id: 'fund_demo', amount: 50, month: '2026-12', kind: 'deposit' });
+    const data = api.call('budget.get', { month: '2026-12' }).data;
+    const month = view.monthSpendView(data.buckets, data.summary);
+    const savings = view.savingsView(data.summary);
+    assert.equal(month.spent, 110.52);
+    assert.equal(savings.planned, 0);
+    assert.equal(savings.setAside, 50);
+    assert.equal(data.summary.left_to_spend, 4039.48);
+  });
+});
+
+describe('available to spend stays income minus savings set aside minus spent', () => {
+  it('does not change the existing available-to-spend formula', () => {
+    const api = loadBackend({ seed: defaultSeed() });
+    api.call('savings.save', { month: '2026-12', savings_amount: 200 });
+    const summary = api.call('budget.get', { month: '2026-12' }).data.summary;
+    assert.equal(summary.left_to_spend, 3889.48);
+    assert.equal(view.savingsView(summary).planned, 200);
+    assert.equal(view.savingsView(summary).setAside, 200);
+  });
+});

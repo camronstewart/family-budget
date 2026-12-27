@@ -20,6 +20,7 @@ describe('service worker shell cache', () => {
   });
 
   it('bumps the shell cache so stuck clients install a fresh set', () => {
-    assert.match(sw, /family-budget-shell-v12/);
+    assert.match(sw, /family-budget-shell-v13/);
+    assert.match(sw, /budget-view\.js/);
   });
 });

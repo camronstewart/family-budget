@@ -6,11 +6,11 @@ test('iPhone WebKit installs the versioned shell cache and keeps the session', a
   });
   await page.goto('/');
   await expect(page.locator('#app-view')).toBeVisible();
-  await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
+  await expect(page.locator('#sum-remaining')).toHaveText('$2,789.48');
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   const keys = await page.evaluate(() => caches.keys());
-  expect(keys).toContain('family-budget-shell-v12');
+  expect(keys).toContain('family-budget-shell-v13');
   await page.reload();
-  await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
+  await expect(page.locator('#sum-remaining')).toHaveText('$2,789.48');
   expect(await page.evaluate(() => localStorage.getItem('fb_session_v1'))).toBe('test-session');
 });

@@ -76,13 +76,13 @@ async function openSignedIn(page) {
   });
   await page.goto(BASE + '/');
   await expect(page.locator('#app-view')).toBeVisible();
-  await expect(page.locator('#hero-amount')).not.toHaveText('$0');
+  await expect(page.locator('#sum-planned')).not.toHaveText('$0.00');
 }
 
 async function shellSnapshot(page) {
   return page.evaluate(async () => {
     const keys = await caches.keys();
-    const cache = keys.includes('family-budget-shell-v12') ? await caches.open('family-budget-shell-v12') : null;
+    const cache = keys.includes('family-budget-shell-v13') ? await caches.open('family-budget-shell-v13') : null;
     const html = cache ? await (await cache.match('./'))?.text() : '';
     const app = cache ? await (await cache.match('./app.js'))?.text() : '';
     return {
@@ -109,18 +109,18 @@ test('updating from a GitHub Pages HTTP cache loads matching HTML and app.js', a
     await page.reload();
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     return page.evaluate(() => caches.keys());
-  }, { timeout: 15000 }).toEqual(['family-budget-shell-v12']);
+  }, { timeout: 15000 }).toEqual(['family-budget-shell-v13']);
 
   await page.goto(BASE + '/');
   await expect(page.locator('#app-view')).toBeVisible();
-  await expect(page.locator('#hero-amount')).not.toHaveText('$0');
+  await expect(page.locator('#sum-planned')).not.toHaveText('$0.00');
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await expect(page.locator('#fund-adjust-source')).toContainText('This money comes from Dec 2026');
   await expect(page.locator('#fund-adjust-preview')).toContainText('Available now $4,089.48');
   await expect(page.locator('#fund-adjust-preview')).toContainText('After this deposit');
 
   const snap = await shellSnapshot(page);
-  expect(snap.keys).toEqual(['family-budget-shell-v12']);
+  expect(snap.keys).toEqual(['family-budget-shell-v13']);
   expect(snap.htmlHasDepositCopy).toBeTruthy();
   expect(snap.appFillsDepositCopy).toBeTruthy();
   expect(snap.session).toBe('test-session');
@@ -137,6 +137,6 @@ test('offline reload keeps the cached shell and session', async ({ page, request
   await expect(page.locator('#month-label')).toHaveText('Dec 2026');
   await expect(page.locator('#sheet-fund-adjust')).toHaveCount(1);
   expect(await page.evaluate(() => localStorage.getItem('fb_session_v1'))).toBe('test-session');
-  expect(await page.evaluate(() => caches.keys())).toEqual(['family-budget-shell-v12']);
+  expect(await page.evaluate(() => caches.keys())).toEqual(['family-budget-shell-v13']);
   await context.setOffline(false);
 });

@@ -20,7 +20,8 @@
 ## 4. Recategorize, Delete, or Adjust Monthly Targets
 - **Recategorize / Delete:** Tap any transaction in the list, then tap a new category pill (instant) or tap **Delete transaction** twice to confirm.
 - **Remember this merchant:** In the same sheet, turn on **Remember this merchant**, adjust the keyword if needed, pick the category, and tap **Save**. Future CSV imports will file that merchant in the chosen category automatically.
-- **Edit Monthly Target:** Tap the dollar target button on the right side of any category row, enter the new target, choose **This month only** or **All future months**, and tap **Save target**.
+- **Edit Planned Amount:** Tap the planned dollar button on a category row, enter the new amount, choose **This month only** or **All future months**, and tap **Save target**.
+- **All / Planned / Spent / Remaining:** Use the toggle under the month to change the month summary, savings row, and every category together.
 - **Filter by Category:** Tap any category row to filter the transactions list below; tap the dark category chip to clear the filter.
 
 ## 5. Month Pace
@@ -43,8 +44,9 @@
 - Tap the month name to jump back to the current month.
 
 ## 8. Income, budgeted amount, and balancing
-- **Available to spend** is this month's budgeted income, minus savings set aside, minus money already spent. When income goes up, this number goes up.
-- The same card shows budgeted income and received income. By default the budget uses received income, so a new paycheck or a restored income row raises Available to spend.
+- The month card shows **Planned**, **Spent**, and **Remaining**. Savings is listed separately and follows the same toggle.
+- Open **Income & left to assign** to see budgeted income, received income, left to assign, Balance month, and **Available to spend**. Available to spend is this month's budgeted income, minus savings set aside, minus money already spent. When income goes up, this number goes up.
+- By default the budget uses received income, so a new paycheck or a restored income row raises Available to spend.
 - Tap **Edit income** to set a custom amount for this month only. A custom amount stays until you tap **Use received income**. If received income later differs, the app shows a notice.
 - Tap **Balance month** to see and edit every category and savings amount for this month only. **Left to assign** is income minus those assignments. Category rows still show how much of each category is left.
 - Changing income, savings, or a this-month target does not change any other month.
