@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
-<body>
+<body data-spend-view="all">
   <main id="auth-view" class="auth-shell" hidden>
     <div class="auth-card">
       <div class="auth-mark" aria-hidden="true">
@@ -63,23 +63,51 @@
         <button id="btn-retry-load" class="action-btn action-secondary" type="button">Retry</button>
       </div>
 
-      <section class="hero-card" aria-labelledby="hero-caption">
+      <div class="view-toggle" id="spend-view-toggle" role="radiogroup" aria-label="Show planned, spent, or remaining">
+        <button type="button" role="radio" data-spend-view="all" aria-checked="true">All</button>
+        <button type="button" role="radio" data-spend-view="planned" aria-checked="false">Planned</button>
+        <button type="button" role="radio" data-spend-view="spent" aria-checked="false">Spent</button>
+        <button type="button" role="radio" data-spend-view="remaining" aria-checked="false">Remaining</button>
+      </div>
+
+      <section class="hero-card summary-card" aria-labelledby="hero-caption">
         <div class="hero-head">
-          <span id="hero-caption" class="hero-label">Available to spend</span>
-          <span id="hero-status" class="status-pill status-ok">On track</span>
+          <span id="hero-caption" class="hero-label">December spending</span>
+          <span id="hero-status" class="status-pill status-ok">0% of planned spent</span>
         </div>
-        <div id="hero-amount" class="hero-amount tabular">$0</div>
-        <p id="hero-explain" class="hero-explain">This month's income, minus savings set aside, minus money already spent.</p>
-        <div class="hero-meta">
-          <span id="hero-spent-line" class="tabular">Income $0 · Savings $0 · Spent $0</span>
-          <span id="hero-pct" class="tabular">0%</span>
+        <div id="spend-tri" class="spend-tri">
+          <div class="k">Planned</div>
+          <div class="k">Spent</div>
+          <div class="k">Remaining</div>
+          <div id="sum-planned" class="v tabular">$0.00</div>
+          <div id="sum-spent" class="v tabular">$0.00</div>
+          <div id="sum-remaining" class="v tabular">$0.00</div>
         </div>
-        <div class="progress-track progress-track-lg" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hero-progress-wrap">
+        <div id="spend-single" class="single-total" hidden>
+          <span id="single-total-label" class="k">Total planned</span>
+          <span id="single-total-value" class="v tabular">$0.00</span>
+        </div>
+        <div class="progress-track sum-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hero-progress-wrap">
           <div id="hero-progress-fill" class="progress-fill"></div>
-          <div id="hero-pace-marker" class="pace-marker" aria-hidden="true" hidden></div>
         </div>
-        <p id="hero-pace-label" class="pace-label tabular" hidden></p>
-        <div class="income-summary" id="income-plan">
+        <p id="overspend-note" class="sum-note" role="status" hidden></p>
+        <p id="other-spend-note" class="sum-note" role="status" hidden></p>
+        <button id="btn-edit-savings" class="sav-row" type="button">
+          <span class="lbl">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z"/><path d="M2 9v1c0 1.1.9 2 2 2h1"/></svg>
+            Savings
+          </span>
+          <span id="sav-val" class="val tabular"><strong>$0.00</strong> planned · <strong>$0.00</strong> set aside</span>
+        </button>
+        <button id="btn-income-toggle" class="inc-toggle" type="button" aria-expanded="false" aria-controls="income-plan">
+          <span class="inc-toggle-label">Income &amp; left to assign</span>
+          <span class="right">
+            <span id="income-toggle-status" class="balanced">Month balanced</span>
+            <svg class="inc-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </span>
+        </button>
+        <p id="income-mismatch-compact" class="income-mismatch-compact" role="status" hidden></p>
+        <div class="income-summary" id="income-plan" hidden>
           <div class="income-summary-row">
             <div>
               <div class="plan-label">Budgeted income</div>
@@ -99,13 +127,26 @@
             </div>
             <button id="btn-balance-month" class="action-btn action-primary" type="button">Balance month</button>
           </div>
+          <div class="available-block">
+            <div class="plan-label" id="available-label">Available to spend</div>
+            <div id="hero-amount" class="plan-value tabular">$0</div>
+            <p id="hero-explain" class="assign-help">Budgeted income − savings set aside − spent.</p>
+            <p id="hero-spent-line" class="plan-mode tabular">Income $0 · Savings $0 · Spent $0</p>
+          </div>
+          <div class="pace-block">
+            <div class="progress-track progress-track-lg" id="pace-progress-wrap" aria-hidden="true">
+              <div id="hero-pace-marker" class="pace-marker" hidden></div>
+            </div>
+            <p id="hero-pace-label" class="pace-label tabular" hidden></p>
+          </div>
           <button id="btn-log-income" class="mini-btn" type="button" hidden>+ Log Income</button>
         </div>
-        <div class="sweep-row" id="sweep-row" hidden>
-          <span id="sweep-badge" class="swept-badge tabular" hidden></span>
-          <button id="btn-open-sweep" class="sweep-btn tabular" type="button" hidden>Sweep to Sinking Funds</button>
-        </div>
       </section>
+
+      <div class="sweep-row" id="sweep-row" hidden>
+        <span id="sweep-badge" class="swept-badge tabular" hidden></span>
+        <button id="btn-open-sweep" class="sweep-btn tabular" type="button" hidden>Sweep to Sinking Funds</button>
+      </div>
 
       <button id="btn-review-moves" class="review-banner" type="button" hidden></button>
       <button id="btn-review-excluded" class="review-banner" type="button" hidden></button>
@@ -114,9 +155,11 @@
       <section class="section" aria-labelledby="buckets-heading">
         <div class="section-head">
           <h2 id="buckets-heading" class="section-title">Categories</h2>
-          <span class="section-hint">Tap a target to assign this month</span>
+          <span class="legend" aria-hidden="true"><span><i class="lg-green"></i>0–95%</span><span><i class="lg-yellow"></i>95.1–100%</span><span><i class="lg-red"></i>&gt;100%</span></span>
         </div>
-        <div id="buckets-list" class="surface-list" role="list"></div>
+        <div id="buckets-list" class="surface-list cat-list" role="list">
+          <div id="cat-col-head" class="col-head" aria-hidden="true"><span></span><span>Category</span><span>Planned</span><span>Spent</span><span>Remaining</span></div>
+        </div>
       </section>
 
       <section class="section" aria-labelledby="funds-heading">
@@ -647,6 +690,7 @@
 
   <script src="config.js"></script>
   <script src="pace.js"></script>
+  <script src="budget-view.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

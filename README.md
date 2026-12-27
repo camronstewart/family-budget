@@ -15,11 +15,11 @@ Do not deploy from an agent PR. A human deployer should:
 1. In the existing Apps Script project, update `api.gs`, `budget.gs`, `csv.gs`, `income.gs`, and `appsscript.json` in place, and add `savings.gs` and `categories.gs` if they are not already there. Do not delete files. Do not leave two copies of the same file; Apps Script shares one global scope and duplicate function names will collide.
 2. Keep Script Properties unchanged. Confirm `MonthIncome` exists or will be created on first save. Do not change `Transactions` columns. Keep any daily-sync trigger writing `Transactions` and `SavingsBalances` as documented in `apps-script/README.md`.
 3. Create a new version of the existing web-app deployment so the `/exec` URL stays the same.
-4. Merge the frontend only after the backend is live, then confirm GitHub Pages and service worker cache `family-budget-shell-v12`.
+4. Merge the frontend only after the backend is live, then confirm GitHub Pages and service worker cache `family-budget-shell-v13`.
 5. Smoke-check on iPhone: sign in, switch months, confirm Available to spend rises after income is restored or imported, set a custom amount, balance the month, and open Savings accounts. Confirm a missing synced balance is shown as unavailable rather than $0.
 
 ## Features
-- Month picker with big **Available to spend** hero card and progress bar.
+- Month picker with **Planned / Spent / Remaining** totals, a four-way toggle, and category progress colored by spent ÷ planned.
 - Adjustable monthly income: each month budgets received income by default, or a custom amount that sync will not overwrite. Available to spend is income minus savings minus spending. **Balance month** edits every category and savings amount for that month only.
 - 14 clean editable monthly category buckets, including Medical, Utilities, Insurance, Debt, Subscriptions, Clothing, and Gifts & Holidays (tap a bucket to filter transactions, tap its target to edit for this month or all future months). Review moves can recategorize existing spending into the new categories after you confirm.
 - Recent transactions list with 1-tap recategorize and 2-tap delete.

@@ -39,7 +39,9 @@
     moveTargets: true,
     moveRequestId: '',
     applyingMoves: false,
-    refundCategory: ''
+    refundCategory: '',
+    spendView: 'all',
+    incomeExpanded: false
   };
 
   const SAVINGS_ACCOUNTS = [
@@ -251,9 +253,9 @@
   function renderAll() {
     if (!state.data) return;
     $('month-label').textContent = formatMonthLabel(state.data.month || state.month);
-    renderHero(state.data.summary);
-    renderPace();
+    renderSpendSummary();
     renderIncomePlan();
+    renderPace();
     renderSweepRow();
     renderMoveReview();
     renderExcludedReview();
@@ -265,61 +267,172 @@
     if (state.view === 'moves') renderMovesScreen();
   }
 
-  function renderHero(summary) {
-    const left = Number(summary.left_to_spend || 0);
-    const spent = Number(summary.total_spent || 0);
-    const target = Number(summary.spend_capacity !== undefined ? summary.spend_capacity : (summary.total_target || 0));
-    const pct = Number(summary.pct_spent || 0);
-    const income = Number(summary.budgeted_income !== undefined ? summary.budgeted_income : (summary.income_total || 0));
-    const savings = Number(summary.assigned_to_savings || 0);
+  function viewApi() {
+    return window.BudgetView;
+  }
 
-    let level = 'ok';
-    let label = 'On track';
-    if (left < 0 || pct > 100) {
-      level = 'over';
-      label = 'Over budget';
-    } else if (pct >= 85) {
-      level = 'warn';
-      label = 'Almost at limit';
+  function moneyCents(n) {
+    return formatMoney(n, true);
+  }
+
+  function remainingLabel(planned, spent) {
+    const left = viewApi().remainingAmount(planned, spent);
+    return left < 0 ? moneyCents(Math.abs(left)) + ' over' : moneyCents(left);
+  }
+
+  function levelClass(level) {
+    return 'lv-' + (level || 'green');
+  }
+
+  function monthName() {
+    const ym = (state.data && state.data.month) || state.month;
+    const parts = String(ym).split('-').map(Number);
+    return new Intl.DateTimeFormat('en-US', { month: 'long' }).format(new Date(parts[0], parts[1] - 1, 1));
+  }
+
+  function setSpendView(view) {
+    const next = view === 'planned' || view === 'spent' || view === 'remaining' ? view : 'all';
+    state.spendView = next;
+    document.querySelectorAll('#spend-view-toggle [data-spend-view]').forEach((btn) => {
+      const on = btn.dataset.spendView === next;
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+    });
+    if (state.data) {
+      renderSpendSummary();
+      renderBuckets(state.data.buckets || []);
+    }
+  }
+
+  function renderSpendSummary() {
+    const apiView = viewApi();
+    const summary = (state.data && state.data.summary) || {};
+    const month = apiView.monthSpendView((state.data && state.data.buckets) || [], summary);
+    const savings = apiView.savingsView(summary);
+    const view = state.spendView;
+    const monthLabel = monthName();
+
+    $('hero-caption').textContent = monthLabel + ' spending';
+    document.body.dataset.spendView = view;
+
+    const pctLabel = Math.round(month.ratio * 100) + '% of planned spent';
+    const statusEl = $('hero-status');
+    statusEl.textContent = pctLabel;
+    statusEl.className = 'status-pill ' + levelClass(month.level);
+    statusEl.hidden = view === 'planned';
+
+    $('spend-tri').hidden = view !== 'all';
+    $('spend-single').hidden = view === 'all';
+    $('sum-planned').textContent = moneyCents(month.planned);
+    $('sum-spent').textContent = moneyCents(month.spent);
+    const remEl = $('sum-remaining');
+    remEl.textContent = month.remaining < 0 ? moneyCents(Math.abs(month.remaining)) + ' over' : moneyCents(month.remaining);
+    remEl.className = 'v tabular ' + levelClass(month.level) + '-text';
+
+    if (view === 'planned') {
+      $('single-total-label').textContent = 'Total planned';
+      $('single-total-value').textContent = moneyCents(month.planned);
+      $('single-total-value').className = 'v tabular';
+    } else if (view === 'spent') {
+      $('single-total-label').textContent = 'Total spent';
+      $('single-total-value').textContent = moneyCents(month.spent);
+      $('single-total-value').className = 'v tabular ' + levelClass(month.level) + '-text';
+    } else if (view === 'remaining') {
+      $('single-total-label').textContent = 'Total remaining';
+      $('single-total-value').textContent = month.remaining < 0 ? moneyCents(Math.abs(month.remaining)) + ' over' : moneyCents(month.remaining);
+      $('single-total-value').className = 'v tabular ' + levelClass(month.level) + '-text';
     }
 
+    const showTrack = view !== 'planned';
+    $('hero-progress-wrap').hidden = !showTrack;
+    const width = apiView.progressWidth(month.spent, month.planned);
+    const fillEl = $('hero-progress-fill');
+    fillEl.style.width = width + '%';
+    fillEl.className = 'progress-fill bar-' + month.level;
+    $('hero-progress-wrap').setAttribute('aria-valuenow', String(Math.round(width)));
+
+    const note = $('overspend-note');
+    if (view !== 'planned' && month.overCategories.length) {
+      note.hidden = false;
+      note.innerHTML = '<span class="dot" aria-hidden="true"></span><span><strong></strong> <span class="note-copy"></span></span>';
+      const text = apiView.overspendNote(month.overCategories, month.remaining);
+      const strong = note.querySelector('strong');
+      const copy = note.querySelector('.note-copy');
+      const split = text.indexOf(': ');
+      strong.textContent = split >= 0 ? text.slice(0, split + 1) : text;
+      copy.textContent = split >= 0 ? text.slice(split + 2) : '';
+    } else {
+      note.hidden = true;
+      note.textContent = '';
+    }
+
+    const otherNote = $('other-spend-note');
+    if (month.otherSpent !== 0) {
+      otherNote.hidden = false;
+      otherNote.textContent = month.otherSpent > 0
+        ? moneyCents(month.otherSpent) + ' of spending is not in a listed category and is included in the month total.'
+        : moneyCents(Math.abs(month.otherSpent)) + ' of refunds or adjustments sit outside the listed categories and are included in the month total.';
+    } else {
+      otherNote.hidden = true;
+      otherNote.textContent = '';
+    }
+
+    const sav = $('sav-val');
+    if (view === 'planned') {
+      sav.innerHTML = '<span class="sav-phrase"><strong>' + moneyCents(savings.planned) + '</strong> planned</span>';
+    } else if (view === 'spent') {
+      sav.innerHTML = '<span class="sav-phrase"><strong>' + moneyCents(savings.setAside) + '</strong> set aside</span>';
+    } else if (view === 'remaining') {
+      const savLeft = savings.remaining;
+      sav.innerHTML = '<span class="sav-phrase"><strong>' + (savLeft < 0 ? moneyCents(Math.abs(savLeft)) + ' extra' : moneyCents(savLeft)) + '</strong></span>';
+    } else {
+      sav.innerHTML = '<span class="sav-phrase"><strong>' + moneyCents(savings.planned) + '</strong> planned</span> · <span class="sav-phrase"><strong>' + moneyCents(savings.setAside) + '</strong> set aside</span>';
+    }
+    $('btn-edit-savings').setAttribute('aria-label', 'Edit savings for this month. ' + sav.textContent);
+
+    const left = Number(summary.left_to_spend || 0);
+    const income = Number(summary.budgeted_income !== undefined ? summary.budgeted_income : (summary.income_total || 0));
+    const assignedSavings = Number(summary.assigned_to_savings || 0);
+    const spent = Number(summary.total_spent || 0);
     const amtEl = $('hero-amount');
     amtEl.textContent = left < 0 ? '-' + formatMoney(Math.abs(left)) : formatMoney(left);
-    amtEl.className = 'hero-amount tabular is-' + level;
-
-    const statusEl = $('hero-status');
-    statusEl.textContent = label;
-    statusEl.className = 'status-pill status-' + level;
-
-    $('hero-spent-line').textContent = 'Income ' + formatMoney(income) + ' · Savings ' + formatMoney(savings) + ' · Spent ' + formatMoney(spent);
-    $('hero-pct').textContent = Math.round(pct) + '%';
-
-    const clamped = Math.min(100, Math.max(0, pct));
-    const fillEl = $('hero-progress-fill');
-    fillEl.style.width = clamped + '%';
-    fillEl.className = 'progress-fill' + (level !== 'ok' ? ' is-' + level : '');
-    $('hero-progress-wrap').setAttribute('aria-valuenow', String(Math.round(clamped)));
+    amtEl.className = 'plan-value tabular' + (left < 0 ? ' is-over' : ' is-ok');
+    $('hero-spent-line').textContent = 'Income ' + formatMoney(income) + ' · Savings ' + formatMoney(assignedSavings) + ' · Spent ' + formatMoney(spent);
+    $('hero-explain').textContent = 'Budgeted income − savings set aside − spent.';
   }
 
   function renderBuckets(buckets) {
     const container = $('buckets-list');
+    const head = $('cat-col-head');
     container.innerHTML = '';
+    if (head) {
+      head.hidden = state.spendView !== 'all';
+      container.appendChild(head);
+    }
 
-    for (const b of buckets) {
-      const pct = Number(b.pct || 0);
-      const left = Number(b.left || 0);
-      let level = 'ok';
-      if (left < 0 || pct > 100) level = 'over';
-      else if (pct >= 85) level = 'warn';
+    const apiView = viewApi();
+    const rows = apiView.displayedBuckets(buckets);
+    const view = state.spendView;
+
+    for (const b of rows) {
+      const planned = Number(b.target || 0);
+      const spent = Number(b.spent || 0);
+      const level = apiView.spendLevel(spent, planned);
 
       const row = document.createElement('div');
-      row.className = 'bucket-row' + (state.filterCategory === b.category ? ' is-filtered' : '');
+      row.className = 'bucket-row cat-row' + (state.filterCategory === b.category ? ' is-filtered' : '');
       row.setAttribute('role', 'listitem');
+      row.dataset.category = b.category;
+      row.dataset.level = level;
+
+      const line = document.createElement('div');
+      line.className = 'cat-line';
 
       const mainBtn = document.createElement('button');
       mainBtn.type = 'button';
       mainBtn.className = 'bucket-main-btn';
       mainBtn.setAttribute('aria-pressed', state.filterCategory === b.category ? 'true' : 'false');
+      mainBtn.setAttribute('aria-label', b.category + ', ' + moneyCents(planned) + ' planned, ' + moneyCents(spent) + ' spent, ' + remainingLabel(planned, spent) + ' remaining');
       mainBtn.addEventListener('click', () => {
         state.filterExcluded = false;
         state.filterNeedsReview = false;
@@ -329,53 +442,106 @@
       });
 
       const iconWrap = document.createElement('span');
-      iconWrap.className = 'bucket-icon';
-      iconWrap.style.color = b.color || '#475569';
+      iconWrap.className = 'bucket-icon cat-icon ' + levelClass(level);
       iconWrap.innerHTML = CATEGORY_ICONS[b.category] || DEFAULT_ICON;
 
-      const body = document.createElement('span');
-      body.className = 'bucket-body';
-
-      const top = document.createElement('span');
-      top.className = 'bucket-top';
-
       const nameEl = document.createElement('span');
-      nameEl.className = 'bucket-name';
+      nameEl.className = 'bucket-name cat-name';
       nameEl.textContent = b.category;
-
-      const leftEl = document.createElement('span');
-      leftEl.className = 'bucket-left tabular' + (level !== 'ok' ? ' is-' + level : '');
-      leftEl.textContent = left < 0 ? formatMoney(Math.abs(left)) + ' over' : formatMoney(left) + ' left';
-
-      top.append(nameEl, leftEl);
-
-      const track = document.createElement('span');
-      track.className = 'progress-track';
-      const fill = document.createElement('span');
-      fill.className = 'progress-fill' + (level !== 'ok' ? ' is-' + level : '');
-      fill.style.width = Math.min(100, Math.max(0, pct)) + '%';
-      if (level === 'ok' && b.color) fill.style.backgroundColor = b.color;
-      track.appendChild(fill);
-
-      const sub = document.createElement('span');
-      sub.className = 'bucket-sub tabular';
-      sub.textContent = formatMoney(b.spent) + ' of ' + formatMoney(b.target);
-
-      body.append(top, track, sub);
-      mainBtn.append(iconWrap, body);
+      mainBtn.append(iconWrap, nameEl);
 
       const targetBtn = document.createElement('button');
       targetBtn.type = 'button';
-      targetBtn.className = 'bucket-target-btn tabular';
-      targetBtn.textContent = formatMoney(b.target);
-      targetBtn.setAttribute('aria-label', 'Edit ' + b.category + ' monthly target');
+      targetBtn.className = 'bucket-target-btn plan-btn tabular';
+      targetBtn.textContent = moneyCents(planned);
+      targetBtn.setAttribute('aria-label', 'Edit ' + b.category + ' planned amount');
       targetBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         openTargetSheet(b);
       });
 
-      row.append(mainBtn, targetBtn);
+      line.appendChild(mainBtn);
+
+      if (view === 'all') {
+        const spentEl = document.createElement('span');
+        spentEl.className = 'num tabular v-spent';
+        spentEl.textContent = moneyCents(spent);
+        const remEl = document.createElement('span');
+        remEl.className = 'num rem tabular v-rem ' + levelClass(level) + '-text';
+        remEl.textContent = remainingLabel(planned, spent);
+        line.append(targetBtn, spentEl, remEl);
+      } else if (view === 'planned') {
+        targetBtn.classList.add('single-plan');
+        line.appendChild(targetBtn);
+      } else if (view === 'spent') {
+        const spentEl = document.createElement('span');
+        spentEl.className = 'single tabular v-spent ' + levelClass(level) + '-text';
+        spentEl.textContent = moneyCents(spent);
+        line.appendChild(spentEl);
+      } else {
+        const remEl = document.createElement('span');
+        remEl.className = 'single tabular v-rem ' + levelClass(level) + '-text';
+        remEl.textContent = remainingLabel(planned, spent);
+        line.appendChild(remEl);
+      }
+
+      row.appendChild(line);
+
+      if (view !== 'planned') {
+        const track = document.createElement('div');
+        track.className = 'progress-track cat-track';
+        const fill = document.createElement('div');
+        fill.className = 'progress-fill bar-' + level;
+        fill.style.width = apiView.progressWidth(spent, planned) + '%';
+        track.appendChild(fill);
+        row.appendChild(track);
+      }
+
       container.appendChild(row);
+    }
+
+    const summary = (state.data && state.data.summary) || {};
+    const month = apiView.monthSpendView(buckets, summary);
+    if (month.otherSpent !== 0) {
+      const other = document.createElement('div');
+      other.className = 'bucket-row cat-row other-spend-row';
+      other.setAttribute('role', 'listitem');
+      const line = document.createElement('div');
+      line.className = 'cat-line';
+      const name = document.createElement('span');
+      name.className = 'cat-name other-name';
+      name.textContent = 'Other spending';
+      line.appendChild(name);
+      const level = apiView.spendLevel(Math.max(0, month.otherSpent), 0);
+      if (view === 'all') {
+        const plan = document.createElement('span');
+        plan.className = 'num tabular';
+        plan.textContent = moneyCents(0);
+        const spentEl = document.createElement('span');
+        spentEl.className = 'num tabular';
+        spentEl.textContent = moneyCents(month.otherSpent);
+        const remEl = document.createElement('span');
+        remEl.className = 'num rem tabular ' + levelClass(level) + '-text';
+        remEl.textContent = remainingLabel(0, month.otherSpent);
+        line.append(plan, spentEl, remEl);
+      } else if (view === 'planned') {
+        const plan = document.createElement('span');
+        plan.className = 'single tabular';
+        plan.textContent = moneyCents(0);
+        line.appendChild(plan);
+      } else if (view === 'spent') {
+        const spentEl = document.createElement('span');
+        spentEl.className = 'single tabular ' + levelClass(level) + '-text';
+        spentEl.textContent = moneyCents(month.otherSpent);
+        line.appendChild(spentEl);
+      } else {
+        const remEl = document.createElement('span');
+        remEl.className = 'single tabular ' + levelClass(level) + '-text';
+        remEl.textContent = remainingLabel(0, month.otherSpent);
+        line.appendChild(remEl);
+      }
+      other.appendChild(line);
+      container.appendChild(other);
     }
   }
 
@@ -772,6 +938,7 @@
     const labelEl = $('hero-pace-label');
     const summary = (state.data && state.data.summary) || {};
     const paceApi = window.BudgetPace;
+    if (!marker || !labelEl) return;
     if (!paceApi) { marker.hidden = true; labelEl.hidden = true; return; }
     const pace = paceApi.computePace({
       month: (state.data && state.data.month) || state.month,
@@ -1419,28 +1586,38 @@
 
     const mismatch = $('income-mismatch');
     const useActual = $('btn-use-actual-income');
+    const compactMismatch = $('income-mismatch-compact');
     if (sm.income_mismatch) {
       mismatch.hidden = false;
       mismatch.textContent = 'Received income is ' + formatMoney(received) + ', but this month is budgeted at ' + formatMoney(budgeted) + '.';
       useActual.hidden = false;
+      compactMismatch.hidden = state.incomeExpanded;
+      compactMismatch.textContent = 'Received income differs from budgeted income';
     } else {
       mismatch.hidden = true;
       useActual.hidden = true;
+      compactMismatch.hidden = true;
+      compactMismatch.textContent = '';
     }
 
     const amountEl = $('assign-amount');
     const helpEl = $('assign-help');
     const labelEl = $('assign-label');
+    const toggleStatus = $('income-toggle-status');
     if (status === 'balanced') {
       labelEl.textContent = 'Month balanced';
       amountEl.textContent = formatMoney(0);
       amountEl.className = 'plan-value tabular is-ok';
       helpEl.textContent = 'Every dollar of budgeted income is assigned to spending or savings.';
+      toggleStatus.textContent = 'Month balanced';
+      toggleStatus.className = 'balanced';
     } else if (status === 'over') {
       labelEl.textContent = 'Over-assigned';
       amountEl.textContent = formatMoney(Math.abs(leftAssign)) + ' over';
       amountEl.className = 'plan-value tabular is-over';
       helpEl.textContent = 'Assignments are higher than budgeted income. Lower a category or savings.';
+      toggleStatus.textContent = formatMoney(Math.abs(leftAssign)) + ' over';
+      toggleStatus.className = 'over';
     } else {
       labelEl.textContent = 'Left to assign';
       amountEl.textContent = formatMoney(leftAssign);
@@ -1448,7 +1625,13 @@
       helpEl.textContent = received <= 0 && mode === 'actual'
         ? 'No income received yet. Log income or set a custom amount, then assign it.'
         : 'Tap Balance month to assign this leftover amount.';
+      toggleStatus.textContent = formatMoney(leftAssign) + ' left';
+      toggleStatus.className = '';
     }
+
+    $('income-plan').hidden = !state.incomeExpanded;
+    $('btn-income-toggle').setAttribute('aria-expanded', state.incomeExpanded ? 'true' : 'false');
+    $('btn-income-toggle').classList.toggle('is-open', state.incomeExpanded);
   }
 
   function setIncomeMode(mode) {
@@ -2571,6 +2754,27 @@
     $('btn-refresh').addEventListener('click', loadBudget);
     $('btn-retry-load').addEventListener('click', loadBudget);
     $('btn-edit-income').addEventListener('click', openIncomeSheet);
+    $('btn-edit-savings').addEventListener('click', openSavingsSheet);
+    $('btn-income-toggle').addEventListener('click', () => {
+      state.incomeExpanded = !state.incomeExpanded;
+      renderIncomePlan();
+    });
+    document.querySelectorAll('#spend-view-toggle [data-spend-view]').forEach((btn) => {
+      btn.addEventListener('click', () => setSpendView(btn.dataset.spendView));
+    });
+    $('spend-view-toggle').addEventListener('keydown', (e) => {
+      const order = ['all', 'planned', 'spent', 'remaining'];
+      const idx = order.indexOf(state.spendView);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSpendView(order[(idx + 1) % order.length]);
+        document.querySelector('#spend-view-toggle [aria-checked="true"]').focus();
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSpendView(order[(idx + order.length - 1) % order.length]);
+        document.querySelector('#spend-view-toggle [aria-checked="true"]').focus();
+      }
+    });
     $('btn-use-actual-income').addEventListener('click', useActualIncome);
     $('btn-balance-month').addEventListener('click', openBalanceSheet);
     $('btn-review-excluded').addEventListener('click', () => {
@@ -2699,6 +2903,7 @@
 
   function boot() {
     wireEvents();
+    setSpendView('all');
     registerServiceWorker();
     if (state.session || typeof window.__BUDGET_MOCK_API__ === 'function' || (CFG.WEB_APP_URL && String(CFG.WEB_APP_URL).charAt(0) === '/')) {
       if (!state.session && CFG.WEB_APP_URL && String(CFG.WEB_APP_URL).charAt(0) === '/') {

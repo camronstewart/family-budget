@@ -10,7 +10,14 @@ async function openApp(page) {
   });
   await page.goto('/');
   await expect(page.locator('#app-view')).toBeVisible();
-  await expect(page.locator('#hero-amount')).not.toHaveText('$0');
+  await expect(page.locator('#sum-planned')).not.toHaveText('$0.00');
+}
+
+async function expandIncome(page) {
+  if (await page.locator('#btn-income-toggle').getAttribute('aria-expanded') !== 'true') {
+    await page.click('#btn-income-toggle');
+  }
+  await expect(page.locator('#income-plan')).toBeVisible();
 }
 
 test.beforeEach(async ({ request }) => {
@@ -20,7 +27,12 @@ test.beforeEach(async ({ request }) => {
 test('shows one summary where available to spend follows income', async ({ page }) => {
   await openApp(page);
   await expect(page.locator('#month-label')).toHaveText('Dec 2026');
-  await expect(page.locator('#hero-caption')).toHaveText('Available to spend');
+  await expect(page.locator('#hero-caption')).toHaveText('December spending');
+  await expect(page.locator('#sum-planned')).toHaveText('$2,900.00');
+  await expect(page.locator('#sum-spent')).toHaveText('$110.52');
+  await expect(page.locator('#sum-remaining')).toHaveText('$2,789.48');
+  await expect(page.locator('#income-plan')).toBeHidden();
+  await expandIncome(page);
   await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
   await expect(page.locator('#hero-spent-line')).toContainText('Income $4,200');
   await expect(page.locator('#plan-budgeted')).toHaveText('$4,200');
@@ -33,11 +45,13 @@ test('month switch shows a different received income and available amount', asyn
   await page.click('#btn-prev-month');
   await expect(page.locator('#month-label')).toHaveText('Nov 2026');
   await expect(page.locator('#plan-received-line')).toHaveText('Received $3,100');
+  await expandIncome(page);
   await expect(page.locator('#hero-amount')).toHaveText('$3,046');
 });
 
 test('custom income changes available to spend and survives reload', async ({ page }) => {
   await openApp(page);
+  await expandIncome(page);
   await page.click('#btn-edit-income');
   await page.click('#sheet-income [data-income-mode="custom"]');
   await page.fill('#income-custom-amount', '4500');
@@ -45,6 +59,11 @@ test('custom income changes available to spend and survives reload', async ({ pa
   await expect(page.locator('#plan-budgeted')).toHaveText('$4,500');
   await expect(page.locator('#hero-amount')).toHaveText('$4,389.48');
   await expect(page.locator('#income-mismatch')).toContainText('Received income is $4,200');
+  await page.click('#btn-income-toggle');
+  await expect(page.locator('#income-plan')).toBeHidden();
+  await expect(page.locator('#income-mismatch-compact')).toBeVisible();
+  await expect(page.locator('#income-mismatch-compact')).toHaveText('Received income differs from budgeted income');
+  await expandIncome(page);
 
   await page.click('#btn-prev-month');
   await expect(page.locator('#plan-budgeted')).toHaveText('$3,100');
@@ -52,6 +71,7 @@ test('custom income changes available to spend and survives reload', async ({ pa
   await expect(page.locator('#plan-budgeted')).toHaveText('$4,500');
 
   await page.reload();
+  await expandIncome(page);
   await expect(page.locator('#plan-budgeted')).toHaveText('$4,500');
   await page.click('#btn-use-actual-income');
   await expect(page.locator('#plan-mode')).toHaveText('Using received income');
@@ -66,11 +86,13 @@ test('restoring excluded income raises available to spend', async ({ page }) => 
   await expect(page.locator('#sheet-tx-sub')).toContainText('Excluded by you');
   await page.click('#btn-toggle-exclude');
   await expect(page.locator('#plan-received-line')).toHaveText('Received $5,000');
+  await expandIncome(page);
   await expect(page.locator('#hero-amount')).toHaveText('$4,889.48');
 });
 
 test('balance month can over-assign and then balance', async ({ page }) => {
   await openApp(page);
+  await expandIncome(page);
   await page.click('#btn-balance-month');
   await page.fill('#balance-savings', '2000');
   await expect(page.locator('#balance-status')).toContainText('over-assigned');
@@ -92,13 +114,13 @@ test('category target can be changed for this month only', async ({ page }) => {
   await page.click('#sheet-target [data-scope="month"]');
   await page.fill('#target-amount', '450');
   await page.click('#btn-save-target');
-  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450');
-  await expect(page.locator('.bucket-row').first()).toContainText('$363.58 left');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450.00');
+  await expect(page.locator('.bucket-row').first()).toContainText('$363.58');
   await page.click('#btn-prev-month');
-  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$600');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$600.00');
   await page.click('#btn-next-month');
   await page.reload();
-  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450.00');
 });
 
 test('all future months target survives reload', async ({ page }) => {
@@ -107,23 +129,24 @@ test('all future months target survives reload', async ({ page }) => {
   await page.click('#sheet-target [data-scope="default"]');
   await page.fill('#target-amount', '700');
   await page.click('#btn-save-target');
-  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$700');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$700.00');
   await page.reload();
-  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$700');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$700.00');
   await page.click('#btn-prev-month');
-  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$700');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$700.00');
 });
 
 test('balance month category amounts survive reload', async ({ page }) => {
   await openApp(page);
+  await expandIncome(page);
   await page.click('#btn-balance-month');
   await page.locator('#balance-rows input[data-category="Groceries"]').fill('450');
   await page.click('#btn-save-balance');
-  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450.00');
   await page.reload();
-  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450.00');
   await page.click('#btn-prev-month');
-  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$600');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$600.00');
 });
 
 test('log, recategorize, and exclude a transaction', async ({ page }) => {
@@ -239,6 +262,7 @@ test('balance month keeps sinking fund deposits in savings', async ({ page }) =>
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await page.fill('#fund-adjust-amount', '50');
   await page.click('#btn-save-fund-adjust');
+  await expandIncome(page);
   await page.click('#btn-balance-month');
   await expect(page.locator('#balance-fund-note')).toContainText('Sinking funds this month: $50.00');
   await expect(page.locator('#balance-savings')).toHaveValue('0');
@@ -335,6 +359,7 @@ test('failed load shows retry', async ({ page, request }) => {
 
 test('saving income shows the new numbers without a loading flash', async ({ page }) => {
   await openApp(page);
+  await expandIncome(page);
   await page.click('#btn-edit-income');
   await page.click('#sheet-income [data-income-mode="custom"]');
   await page.fill('#income-custom-amount', '4500');
@@ -411,10 +436,89 @@ test('zero minimum balance shows $0 and unassigned stays aligned', async ({ page
 test('failed income save keeps the sheet open', async ({ page, request }) => {
   await openApp(page);
   await request.post('/test/fail-next', { data: { action: 'income.save' } });
+  await expandIncome(page);
   await page.click('#btn-edit-income');
   await page.click('#sheet-income [data-income-mode="custom"]');
   await page.fill('#income-custom-amount', '4100');
   await page.click('#btn-save-income');
   await expect(page.locator('#income-error')).toContainText('Synthetic failure');
   await expect(page.locator('#sheet-income')).toBeVisible();
+});
+
+test('collapsed income section still shows a custom income mismatch', async ({ page }) => {
+  await openApp(page);
+  await expandIncome(page);
+  await page.click('#btn-edit-income');
+  await page.click('#sheet-income [data-income-mode="custom"]');
+  await page.fill('#income-custom-amount', '8000');
+  await page.click('#btn-save-income');
+  await page.click('#btn-income-toggle');
+  await expect(page.locator('#income-plan')).toBeHidden();
+  await expect(page.locator('#income-mismatch-compact')).toBeVisible();
+  await expect(page.locator('#income-mismatch-compact')).toContainText('Received income differs from budgeted income');
+  await expandIncome(page);
+  await expect(page.locator('#income-mismatch')).toContainText('Received income is $4,200, but this month is budgeted at $8,000');
+});
+
+test('toggle switches all four planned spent remaining views', async ({ page }) => {
+  await openApp(page);
+  await expect(page.locator('#spend-view-toggle [data-spend-view="all"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#sum-planned')).toBeVisible();
+  await expect(page.locator('#sum-spent')).toBeVisible();
+  await expect(page.locator('#sum-remaining')).toBeVisible();
+  await expect(page.locator('.cat-row', { hasText: 'Groceries' })).toContainText('$600.00');
+  await expect(page.locator('.cat-row', { hasText: 'Groceries' })).toContainText('$86.42');
+  await expect(page.locator('.cat-row', { hasText: 'Groceries' })).toContainText('$513.58');
+  await expect(page.locator('#sav-val')).toContainText('planned');
+  await expect(page.locator('#sav-val')).toContainText('set aside');
+
+  await page.click('#spend-view-toggle [data-spend-view="planned"]');
+  await expect(page.locator('#single-total-label')).toHaveText('Total planned');
+  await expect(page.locator('#single-total-value')).toHaveText('$2,900.00');
+  await expect(page.locator('#spend-tri')).toBeHidden();
+  await expect(page.locator('.cat-row', { hasText: 'Groceries' }).locator('.v-spent')).toHaveCount(0);
+  await expect(page.locator('.cat-row', { hasText: 'Groceries' }).locator('.bucket-target-btn')).toHaveText('$600.00');
+  await expect(page.locator('#sav-val')).toHaveText('$0.00 planned');
+  await expect(page.locator('.cat-track')).toHaveCount(0);
+
+  await page.click('#spend-view-toggle [data-spend-view="spent"]');
+  await expect(page.locator('#single-total-label')).toHaveText('Total spent');
+  await expect(page.locator('#single-total-value')).toHaveText('$110.52');
+  await expect(page.locator('.cat-row', { hasText: 'Groceries' })).toContainText('$86.42');
+  await expect(page.locator('.cat-row', { hasText: 'Groceries' }).locator('.bucket-target-btn')).toHaveCount(0);
+  await expect(page.locator('#sav-val')).toHaveText('$0.00 set aside');
+  await expect(page.locator('.cat-row', { hasText: 'Groceries' }).locator('.cat-track')).toBeVisible();
+
+  await page.click('#spend-view-toggle [data-spend-view="remaining"]');
+  await expect(page.locator('#single-total-label')).toHaveText('Total remaining');
+  await expect(page.locator('#single-total-value')).toHaveText('$2,789.48');
+  await expect(page.locator('.cat-row', { hasText: 'Groceries' })).toContainText('$513.58');
+  await expect(page.locator('#sav-val')).toHaveText('$0.00');
+});
+
+test('planned amount can be edited from the planned view and income stays reachable', async ({ page }) => {
+  await openApp(page);
+  await page.click('#spend-view-toggle [data-spend-view="planned"]');
+  await page.locator('.bucket-target-btn').first().click();
+  await page.click('#sheet-target [data-scope="month"]');
+  await page.fill('#target-amount', '450');
+  await page.click('#btn-save-target');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450.00');
+  await expect(page.locator('#single-total-value')).toHaveText('$2,750.00');
+  await page.reload();
+  await page.click('#spend-view-toggle [data-spend-view="planned"]');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450.00');
+
+  await expandIncome(page);
+  await expect(page.locator('#btn-edit-income')).toBeVisible();
+  await expect(page.locator('#plan-received-line')).toHaveText('Received $4,200');
+  await expect(page.locator('#assign-amount')).toBeVisible();
+  await expect(page.locator('#btn-balance-month')).toBeVisible();
+  await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
+  await page.click('#btn-edit-income');
+  await expect(page.locator('#sheet-income')).toBeVisible();
+  await page.click('#sheet-income .sheet-close');
+  await expect(page.locator('#hero-pace-label')).toBeVisible();
+  await expect(page.locator('#hero-pace-label')).toContainText('Day ');
+  await expect(page.locator('#hero-pace-marker')).toBeVisible();
 });

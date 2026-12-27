@@ -1,10 +1,11 @@
-const CACHE_NAME = 'family-budget-shell-v12';
+const CACHE_NAME = 'family-budget-shell-v13';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './config.js',
   './pace.js',
+  './budget-view.js',
   './app.js',
   './manifest.webmanifest',
   './icons/icon.svg',
