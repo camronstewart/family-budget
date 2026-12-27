@@ -938,9 +938,10 @@ button { user-select: none; cursor: pointer; }
   font-size: 14px;
   text-align: left;
 }
-.sav-row .lbl { font-weight: 650; display: flex; align-items: center; gap: 7px; color: var(--ink); }
+.sav-row .lbl { font-weight: 650; display: flex; align-items: center; gap: 7px; color: var(--ink); flex-shrink: 0; }
 .sav-row .val { color: #57534e; font-size: 13.5px; text-align: right; min-width: 0; }
 .sav-row .val strong { color: var(--ink); font-weight: 700; }
+.sav-phrase { white-space: nowrap; }
 
 .inc-toggle {
   width: calc(100% + 28px);
@@ -958,12 +959,24 @@ button { user-select: none; cursor: pointer; }
   font-weight: 650;
   color: var(--ink);
 }
-.inc-toggle .right { display: flex; align-items: center; gap: 6px; color: #57534e; font-weight: 600; font-size: 13px; min-width: 0; }
+.inc-toggle-label { white-space: nowrap; }
+.inc-toggle .right { display: flex; align-items: center; gap: 6px; color: #57534e; font-weight: 600; font-size: 13px; min-width: 0; flex-shrink: 0; }
+.income-mismatch-compact {
+  margin: 0 -14px;
+  padding: 8px 14px;
+  border-top: 1px solid #fde68a;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 13px;
+  font-weight: 650;
+}
 .inc-toggle .balanced { color: #15803d; }
 .inc-toggle .over { color: #b91c1c; }
 .inc-toggle.is-open .inc-chevron { transform: rotate(180deg); }
 .income-summary { margin: 0 -14px; padding: 12px 14px 4px; border-top: 1px solid var(--border); }
 .available-block { padding-top: 8px; border-top: 1px solid var(--border); }
+.pace-block { padding-top: 8px; }
+.pace-block .progress-track-lg { height: 8px; background: var(--surface-muted); }
 .summary-card .income-summary { padding-bottom: 12px; }
 
 .legend { display: flex; gap: 9px; font-size: 11.5px; color: #57534e; font-weight: 600; white-space: nowrap; flex-wrap: wrap; justify-content: flex-end; }
@@ -1015,7 +1028,7 @@ button { user-select: none; cursor: pointer; }
 .cat-icon.lv-green { color: #15803d; background: #f0fdf4; }
 .cat-icon.lv-yellow { color: #92400e; background: #fef3c7; }
 .cat-icon.lv-red { color: #b91c1c; background: #fef2f2; }
-.cat-name { font-size: 13.5px; font-weight: 600; padding: 0 4px 0 2px; line-height: 1.15; white-space: normal; overflow: visible; text-overflow: unset; overflow-wrap: anywhere; }
+.cat-name { font-size: 13.5px; font-weight: 600; padding: 0 4px 0 2px; line-height: 1.15; white-space: normal; overflow: visible; text-overflow: unset; overflow-wrap: normal; word-break: normal; hyphens: manual; }
 .cat-line .bucket-main-btn { overflow: visible; min-width: 0; }
 .plan-btn, .bucket-target-btn.plan-btn {
   justify-self: end;
@@ -1074,6 +1087,9 @@ body[data-spend-view="remaining"] .other-spend-row .cat-line {
   .num { font-size: 11.5px; }
   .cat-name { font-size: 12.5px; }
   .spend-tri .v { font-size: 15px; }
+  .sav-row { align-items: flex-start; padding: 8px 0; }
   .sav-row .val { font-size: 12.5px; }
+  .inc-toggle { gap: 6px; }
+  .inc-toggle-label { font-size: 13px; }
   .legend { font-size: 10.5px; gap: 6px; }
 }

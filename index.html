@@ -100,12 +100,13 @@
           <span id="sav-val" class="val tabular"><strong>$0.00</strong> planned · <strong>$0.00</strong> set aside</span>
         </button>
         <button id="btn-income-toggle" class="inc-toggle" type="button" aria-expanded="false" aria-controls="income-plan">
-          <span>Income &amp; left to assign</span>
+          <span class="inc-toggle-label">Income &amp; left to assign</span>
           <span class="right">
             <span id="income-toggle-status" class="balanced">Month balanced</span>
             <svg class="inc-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </span>
         </button>
+        <p id="income-mismatch-compact" class="income-mismatch-compact" role="status" hidden></p>
         <div class="income-summary" id="income-plan" hidden>
           <div class="income-summary-row">
             <div>
@@ -131,6 +132,12 @@
             <div id="hero-amount" class="plan-value tabular">$0</div>
             <p id="hero-explain" class="assign-help">Budgeted income − savings set aside − spent.</p>
             <p id="hero-spent-line" class="plan-mode tabular">Income $0 · Savings $0 · Spent $0</p>
+          </div>
+          <div class="pace-block">
+            <div class="progress-track progress-track-lg" id="pace-progress-wrap" aria-hidden="true">
+              <div id="hero-pace-marker" class="pace-marker" hidden></div>
+            </div>
+            <p id="hero-pace-label" class="pace-label tabular" hidden></p>
           </div>
           <button id="btn-log-income" class="mini-btn" type="button" hidden>+ Log Income</button>
         </div>

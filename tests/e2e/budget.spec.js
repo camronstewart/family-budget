@@ -59,6 +59,11 @@ test('custom income changes available to spend and survives reload', async ({ pa
   await expect(page.locator('#plan-budgeted')).toHaveText('$4,500');
   await expect(page.locator('#hero-amount')).toHaveText('$4,389.48');
   await expect(page.locator('#income-mismatch')).toContainText('Received income is $4,200');
+  await page.click('#btn-income-toggle');
+  await expect(page.locator('#income-plan')).toBeHidden();
+  await expect(page.locator('#income-mismatch-compact')).toBeVisible();
+  await expect(page.locator('#income-mismatch-compact')).toHaveText('Received income differs from budgeted income');
+  await expandIncome(page);
 
   await page.click('#btn-prev-month');
   await expect(page.locator('#plan-budgeted')).toHaveText('$3,100');
@@ -440,6 +445,21 @@ test('failed income save keeps the sheet open', async ({ page, request }) => {
   await expect(page.locator('#sheet-income')).toBeVisible();
 });
 
+test('collapsed income section still shows a custom income mismatch', async ({ page }) => {
+  await openApp(page);
+  await expandIncome(page);
+  await page.click('#btn-edit-income');
+  await page.click('#sheet-income [data-income-mode="custom"]');
+  await page.fill('#income-custom-amount', '8000');
+  await page.click('#btn-save-income');
+  await page.click('#btn-income-toggle');
+  await expect(page.locator('#income-plan')).toBeHidden();
+  await expect(page.locator('#income-mismatch-compact')).toBeVisible();
+  await expect(page.locator('#income-mismatch-compact')).toContainText('Received income differs from budgeted income');
+  await expandIncome(page);
+  await expect(page.locator('#income-mismatch')).toContainText('Received income is $4,200, but this month is budgeted at $8,000');
+});
+
 test('toggle switches all four planned spent remaining views', async ({ page }) => {
   await openApp(page);
   await expect(page.locator('#spend-view-toggle [data-spend-view="all"]')).toHaveAttribute('aria-checked', 'true');
@@ -497,4 +517,8 @@ test('planned amount can be edited from the planned view and income stays reacha
   await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
   await page.click('#btn-edit-income');
   await expect(page.locator('#sheet-income')).toBeVisible();
+  await page.click('#sheet-income .sheet-close');
+  await expect(page.locator('#hero-pace-label')).toBeVisible();
+  await expect(page.locator('#hero-pace-label')).toContainText('Day ');
+  await expect(page.locator('#hero-pace-marker')).toBeVisible();
 });

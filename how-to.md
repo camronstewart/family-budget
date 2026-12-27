@@ -25,7 +25,7 @@
 - **Filter by Category:** Tap any category row to filter the transactions list below; tap the dark category chip to clear the filter.
 
 ## 5. Month Pace
-- On the current month, a small vertical tick on the **Left to Spend** bar marks today's point in the month, with a label such as **Day 24/31 · $142 ahead of pace** (green) or **Day 24/31 · $85 over pace** (amber).
+- Open **Income & left to assign**. On the current month, a small vertical tick marks today's point in the month, with a label such as **Day 24/31 · $142 ahead of pace** (green) or **Day 24/31 · $85 over pace** (amber).
 - Past months show **Month complete**; future months show **Month not started**.
 
 ## 6. Sinking Funds
@@ -47,7 +47,7 @@
 - The month card shows **Planned**, **Spent**, and **Remaining**. Savings is listed separately and follows the same toggle.
 - Open **Income & left to assign** to see budgeted income, received income, left to assign, Balance month, and **Available to spend**. Available to spend is this month's budgeted income, minus savings set aside, minus money already spent. When income goes up, this number goes up.
 - By default the budget uses received income, so a new paycheck or a restored income row raises Available to spend.
-- Tap **Edit income** to set a custom amount for this month only. A custom amount stays until you tap **Use received income**. If received income later differs, the app shows a notice.
+- Tap **Edit income** to set a custom amount for this month only. A custom amount stays until you tap **Use received income**. If received income later differs, the collapsed screen shows **Received income differs from budgeted income**, and the full notice stays inside **Income & left to assign**.
 - Tap **Balance month** to see and edit every category and savings amount for this month only. **Left to assign** is income minus those assignments. Category rows still show how much of each category is left.
 - Changing income, savings, or a this-month target does not change any other month.
 - If some transactions need review, tap the yellow banner. Normal exclusions such as transfers and card payments stay under **View** and do not inflate that warning.

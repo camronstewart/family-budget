@@ -74,7 +74,32 @@ describe('monthly planned, spent, and remaining totals', () => {
     assert.equal(month.overCategories[0].category, 'Shopping & Family');
     assert.equal(month.overCategories[0].over, 12.75);
     assert.equal(view.overspendHidesInTotal(month.remaining, month.overCategories), true);
-    assert.match(view.overspendNote(month.overCategories), /Shopping & Family by \$12.75/);
+    assert.match(view.overspendNote(month.overCategories, month.remaining), /Shopping & Family by \$12.75/);
+    assert.match(view.overspendNote(month.overCategories, month.remaining), /hide it in this total/);
+  });
+
+  it('uses plural grammar when several categories are over budget', () => {
+    const over = [
+      { category: 'Dining', over: 5 },
+      { category: 'Shopping & Family', over: 12.75 }
+    ];
+    const note = view.overspendNote(over, 20);
+    assert.match(note, /2 categories are over budget/);
+    assert.match(note, /hide them in this total/);
+    assert.doesNotMatch(note, /hide it in this total/);
+  });
+
+  it('does not count uncategorized spending as an over-budget category', () => {
+    const buckets = [
+      { category: 'Groceries', target: 100, spent: 110 },
+      { category: 'Dining', target: 50, spent: 60 }
+    ];
+    const month = view.monthSpendView(buckets, { total_spent: 203.33 });
+    assert.equal(month.otherSpent, 33.33);
+    assert.equal(month.spent, 203.33);
+    assert.equal(month.overCategories.length, 2);
+    assert.equal(month.overCategories.some((item) => item.category === 'Other spending'), false);
+    assert.doesNotMatch(view.overspendNote(month.overCategories, month.remaining), /Other spending/);
   });
 });
 

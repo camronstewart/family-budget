@@ -89,9 +89,6 @@
         });
       }
     }
-    if (otherSpent > 0) {
-      over.push({ category: 'Other spending', over: otherSpent });
-    }
     return {
       rows: rows,
       planned: planned,
@@ -116,7 +113,11 @@
     };
   }
 
-  function overspendNote(overCategories) {
+  function overspendHidesInTotal(monthRemaining, overCategories) {
+    return Number(monthRemaining) >= 0 && (overCategories || []).length > 0;
+  }
+
+  function overspendNote(overCategories, monthRemaining) {
     var list = overCategories || [];
     if (!list.length) return '';
     var parts = list.map(function (item) {
@@ -125,11 +126,13 @@
     var head = list.length === 1
       ? '1 category is over budget: '
       : list.length + ' categories are over budget: ';
-    return head + parts.join(', ') + '.';
-  }
-
-  function overspendHidesInTotal(monthRemaining, overCategories) {
-    return Number(monthRemaining) >= 0 && (overCategories || []).length > 0;
+    var note = head + parts.join(', ') + '.';
+    if (overspendHidesInTotal(monthRemaining, list)) {
+      note += list.length === 1
+        ? ' Leftovers in other categories hide it in this total.'
+        : ' Leftovers in other categories hide them in this total.';
+    }
+    return note;
   }
 
   return {

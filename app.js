@@ -255,6 +255,7 @@
     $('month-label').textContent = formatMonthLabel(state.data.month || state.month);
     renderSpendSummary();
     renderIncomePlan();
+    renderPace();
     renderSweepRow();
     renderMoveReview();
     renderExcludedReview();
@@ -351,16 +352,15 @@
     $('hero-progress-wrap').setAttribute('aria-valuenow', String(Math.round(width)));
 
     const note = $('overspend-note');
-    const hideInTotal = apiView.overspendHidesInTotal(month.remaining, month.overCategories);
     if (view !== 'planned' && month.overCategories.length) {
       note.hidden = false;
       note.innerHTML = '<span class="dot" aria-hidden="true"></span><span><strong></strong> <span class="note-copy"></span></span>';
-      const text = apiView.overspendNote(month.overCategories);
+      const text = apiView.overspendNote(month.overCategories, month.remaining);
       const strong = note.querySelector('strong');
       const copy = note.querySelector('.note-copy');
       const split = text.indexOf(': ');
       strong.textContent = split >= 0 ? text.slice(0, split + 1) : text;
-      copy.textContent = (split >= 0 ? text.slice(split + 2) : '') + (hideInTotal ? ' Leftovers in other categories hide it in this total.' : '');
+      copy.textContent = split >= 0 ? text.slice(split + 2) : '';
     } else {
       note.hidden = true;
       note.textContent = '';
@@ -379,14 +379,14 @@
 
     const sav = $('sav-val');
     if (view === 'planned') {
-      sav.innerHTML = '<strong>' + moneyCents(savings.planned) + '</strong> planned';
+      sav.innerHTML = '<span class="sav-phrase"><strong>' + moneyCents(savings.planned) + '</strong> planned</span>';
     } else if (view === 'spent') {
-      sav.innerHTML = '<strong>' + moneyCents(savings.setAside) + '</strong> set aside';
+      sav.innerHTML = '<span class="sav-phrase"><strong>' + moneyCents(savings.setAside) + '</strong> set aside</span>';
     } else if (view === 'remaining') {
       const savLeft = savings.remaining;
-      sav.innerHTML = '<strong>' + (savLeft < 0 ? moneyCents(Math.abs(savLeft)) + ' extra' : moneyCents(savLeft)) + '</strong>';
+      sav.innerHTML = '<span class="sav-phrase"><strong>' + (savLeft < 0 ? moneyCents(Math.abs(savLeft)) + ' extra' : moneyCents(savLeft)) + '</strong></span>';
     } else {
-      sav.innerHTML = '<strong>' + moneyCents(savings.planned) + '</strong> planned · <strong>' + moneyCents(savings.setAside) + '</strong> set aside';
+      sav.innerHTML = '<span class="sav-phrase"><strong>' + moneyCents(savings.planned) + '</strong> planned</span> · <span class="sav-phrase"><strong>' + moneyCents(savings.setAside) + '</strong> set aside</span>';
     }
     $('btn-edit-savings').setAttribute('aria-label', 'Edit savings for this month. ' + sav.textContent);
 
@@ -1586,13 +1586,18 @@
 
     const mismatch = $('income-mismatch');
     const useActual = $('btn-use-actual-income');
+    const compactMismatch = $('income-mismatch-compact');
     if (sm.income_mismatch) {
       mismatch.hidden = false;
       mismatch.textContent = 'Received income is ' + formatMoney(received) + ', but this month is budgeted at ' + formatMoney(budgeted) + '.';
       useActual.hidden = false;
+      compactMismatch.hidden = state.incomeExpanded;
+      compactMismatch.textContent = 'Received income differs from budgeted income';
     } else {
       mismatch.hidden = true;
       useActual.hidden = true;
+      compactMismatch.hidden = true;
+      compactMismatch.textContent = '';
     }
 
     const amountEl = $('assign-amount');
