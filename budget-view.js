@@ -113,6 +113,23 @@
     };
   }
 
+  /**
+   * Sum of sinking-fund monthly targets. Informational only: this total is
+   * not assigned, not saved, and does not change available to spend.
+   */
+  function sinkingFundsPlanned(funds) {
+    var list = funds || [];
+    var total = 0;
+    for (var i = 0; i < list.length; i++) {
+      var fund = list[i];
+      if (!fund) continue;
+      var target = Number(fund.monthly_target);
+      if (!isFinite(target) || target < 0) target = 0;
+      total = round2(total + target);
+    }
+    return total;
+  }
+
   function overspendHidesInTotal(monthRemaining, overCategories) {
     return Number(monthRemaining) >= 0 && (overCategories || []).length > 0;
   }
@@ -145,6 +162,7 @@
     displayedBuckets: displayedBuckets,
     monthSpendView: monthSpendView,
     savingsView: savingsView,
+    sinkingFundsPlanned: sinkingFundsPlanned,
     overspendNote: overspendNote,
     overspendHidesInTotal: overspendHidesInTotal
   };

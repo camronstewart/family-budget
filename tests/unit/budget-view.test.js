@@ -180,3 +180,82 @@ describe('available to spend stays income minus savings set aside minus spent', 
     assert.equal(view.savingsView(summary).setAside, 200);
   });
 });
+
+describe('sinking funds planned is the sum of monthly targets', () => {
+  it('adds monthly targets across several funds', () => {
+    assert.equal(view.sinkingFundsPlanned([
+      { monthly_target: 100 },
+      { monthly_target: 250 },
+      { monthly_target: 50 }
+    ]), 400);
+  });
+
+  it('keeps cents when targets are not whole dollars', () => {
+    assert.equal(view.sinkingFundsPlanned([
+      { monthly_target: 100 },
+      { monthly_target: 44.72 }
+    ]), 144.72);
+  });
+
+  it('treats missing, empty, and zero targets as $0', () => {
+    assert.equal(view.sinkingFundsPlanned([
+      { monthly_target: 0 },
+      { monthly_target: null },
+      { monthly_target: '' },
+      {},
+      null
+    ]), 0);
+  });
+
+  it('returns $0 for an empty or missing fund list', () => {
+    assert.equal(view.sinkingFundsPlanned([]), 0);
+    assert.equal(view.sinkingFundsPlanned(null), 0);
+    assert.equal(view.sinkingFundsPlanned(undefined), 0);
+  });
+
+  it('ignores negative or non-numeric monthly targets', () => {
+    assert.equal(view.sinkingFundsPlanned([
+      { monthly_target: 80 },
+      { monthly_target: -10 },
+      { monthly_target: 'nope' }
+    ]), 80);
+  });
+
+  it('sums the default synthetic funds from budget.get', () => {
+    const api = loadBackend();
+    const data = api.call('budget.get', { month: '2026-12' }).data;
+    assert.equal(data.sinking_funds[0].monthly_target, 100);
+    assert.equal(view.sinkingFundsPlanned(data.sinking_funds), 100);
+  });
+
+  it('does not change planned spending, planned savings, left to assign, or available to spend', () => {
+    const api = loadBackend();
+    const before = api.call('budget.get', { month: '2026-12' }).data;
+    const beforeMonth = view.monthSpendView(before.buckets, before.summary);
+    const beforeSavings = view.savingsView(before.summary);
+
+    api.call('fund.save', {
+      id: 'fund_demo',
+      month: '2026-12',
+      name: 'Car repair',
+      goal_amount: 1200,
+      saved_amount: 400,
+      monthly_target: 175.25,
+      icon: 'car'
+    });
+
+    const after = api.call('budget.get', { month: '2026-12' }).data;
+    const afterMonth = view.monthSpendView(after.buckets, after.summary);
+    const afterSavings = view.savingsView(after.summary);
+
+    assert.equal(view.sinkingFundsPlanned(after.sinking_funds), 175.25);
+    assert.equal(afterMonth.planned, beforeMonth.planned);
+    assert.equal(afterMonth.spent, beforeMonth.spent);
+    assert.equal(afterSavings.planned, beforeSavings.planned);
+    assert.equal(afterSavings.setAside, beforeSavings.setAside);
+    assert.equal(after.summary.left_to_assign, before.summary.left_to_assign);
+    assert.equal(after.summary.left_to_spend, before.summary.left_to_spend);
+    assert.equal(after.summary.plan_savings, before.summary.plan_savings);
+    assert.equal(after.summary.assigned_to_savings, before.summary.assigned_to_savings);
+  });
+});
