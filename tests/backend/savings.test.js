@@ -279,3 +279,244 @@ describe('savings account linking for sinking funds', () => {
     assert.equal(monthSummary(api, '2026-12').left_to_spend, before.left_to_spend - 50);
   });
 });
+
+describe('Fold Reserve manual savings account', () => {
+  let api;
+  beforeEach(() => { api = loadBackend({ seed: seedWithSavings() }); });
+
+  function balancesSheet() {
+    return api.ss.getSheetByName('SavingsBalances').data;
+  }
+
+  it('lists Fold Reserve as a manual catalog account and keeps the other three Plaid-synced', () => {
+    const accounts = api.call('budget.get', { month: '2026-12' }).data.savings_accounts;
+    assert.deepEqual(accounts.map((a) => a.account_id), ['m1_hysa', 'schwab_family', 'navy_federal', 'fold_reserve']);
+    const fold = account(api, 'fold_reserve');
+    assert.equal(fold.name, 'Fold Reserve');
+    assert.equal(fold.is_manual, true);
+    assert.equal(fold.source, 'manual');
+    assert.equal(fold.balance_missing, true);
+    ['m1_hysa', 'schwab_family', 'navy_federal'].forEach((id) => {
+      assert.equal(account(api, id).is_manual, false);
+      assert.equal(account(api, id).source, 'plaid');
+    });
+  });
+
+  it('still rejects accounts that are not on the four-account catalog', () => {
+    const res = api.call('fund.link', { id: 'fund_demo', account_id: 'm1_checking' });
+    assert.equal(res.ok, false);
+    assert.match(res.error.message, /Fold Reserve/);
+    assert.match(res.error.message, /M1 High-Yield Savings/);
+  });
+
+  it('lets the household edit the Fold Reserve balance without touching other SavingsBalances rows', () => {
+    const before = balancesSheet().map((row) => row.slice());
+    const saved = api.call('savings.balance.save', {
+      account_id: 'fold_reserve',
+      balance: 800,
+      minimum_balance: 100
+    });
+    assert.equal(saved.ok, true);
+    const fold = account(api, 'fold_reserve');
+    assert.equal(fold.balance, 800);
+    assert.equal(fold.minimum_balance, 100);
+    assert.equal(fold.available_for_funds, 700);
+    assert.equal(fold.balance_missing, false);
+    assert.match(fold.last_updated, /^\d{4}-\d{2}-\d{2}T/);
+
+    const after = balancesSheet();
+    const m1Before = before.find((row) => row[0] === 'm1_hysa');
+    const m1After = after.find((row) => row[0] === 'm1_hysa');
+    assert.deepEqual(m1After, m1Before);
+    assert.deepEqual(after.find((row) => row[0] === 'schwab_family'), before.find((row) => row[0] === 'schwab_family'));
+    assert.deepEqual(after.find((row) => row[0] === 'navy_federal'), before.find((row) => row[0] === 'navy_federal'));
+    const foldRow = after.find((row) => row[0] === 'fold_reserve');
+    assert.equal(foldRow[1], 'Fold Reserve');
+    assert.equal(foldRow[2], 800);
+    assert.match(String(foldRow[3]), /^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('rejects balance edits for Plaid-synced accounts', () => {
+    ['m1_hysa', 'schwab_family', 'navy_federal'].forEach((id) => {
+      const res = api.call('savings.balance.save', { account_id: id, balance: 1 });
+      assert.equal(res.ok, false);
+      assert.match(res.error.message, /stays synced from the bank/);
+    });
+    assert.equal(account(api, 'm1_hysa').balance, 10000);
+    assert.equal(account(api, 'schwab_family').balance, 2400);
+  });
+
+  it('links a sinking fund to Fold Reserve and reports allocated and unassigned cash', () => {
+    api.call('savings.balance.save', { account_id: 'fold_reserve', balance: 800, minimum_balance: 100 });
+    const linked = api.call('fund.link', { id: 'fund_demo', account_id: 'fold_reserve' });
+    assert.equal(linked.ok, true);
+    assert.equal(fund(api, 'fund_demo').account_id, 'fold_reserve');
+    assert.equal(fund(api, 'fund_demo').account_name, 'Fold Reserve');
+    assert.equal(fund(api, 'fund_demo').account_is_manual, true);
+    const fold = account(api, 'fold_reserve');
+    assert.equal(fold.allocated, 400);
+    assert.equal(fold.unassigned, 300);
+    assert.equal(fold.funds[0].id, 'fund_demo');
+  });
+
+  it('creates a pending deposit on a Fold Reserve fund and completes it without changing the month again', () => {
+    api.call('savings.balance.save', { account_id: 'fold_reserve', balance: 800, minimum_balance: 0 });
+    api.call('fund.link', { id: 'fund_demo', account_id: 'fold_reserve' });
+    const before = monthSummary(api, '2026-12');
+    const deposited = api.call('fund.adjust', { id: 'fund_demo', month: '2026-12', amount: 50, kind: 'deposit' });
+    assert.equal(deposited.ok, true);
+    assert.equal(fund(api, 'fund_demo').saved_amount, 450);
+    assert.equal(fund(api, 'fund_demo').pending_amount, 50);
+    const afterDeposit = monthSummary(api, '2026-12');
+    assert.equal(afterDeposit.left_to_spend, before.left_to_spend - 50);
+    assert.equal(afterDeposit.assigned_to_savings, before.assigned_to_savings + 50);
+
+    const completed = api.call('fund.transfer.complete', { fund_id: 'fund_demo', update_balance: false });
+    assert.equal(completed.ok, true);
+    assert.equal(completed.data.status, 'completed');
+    assert.equal(fund(api, 'fund_demo').pending_amount, 0);
+    assert.equal(account(api, 'fold_reserve').balance, 800);
+    const afterComplete = monthSummary(api, '2026-12');
+    assert.equal(afterComplete.left_to_spend, afterDeposit.left_to_spend);
+    assert.equal(afterComplete.assigned_to_savings, afterDeposit.assigned_to_savings);
+    const moves = api.ss.getSheetByName('FundMoves');
+    assert.equal(moves.data[1][7], 'completed');
+  });
+
+  it('adds the deposited amount to Fold Reserve when Transferred asks to update the balance', () => {
+    api.call('savings.balance.save', { account_id: 'fold_reserve', balance: 800, minimum_balance: 0 });
+    api.call('fund.link', { id: 'fund_demo', account_id: 'fold_reserve' });
+    api.call('fund.adjust', { id: 'fund_demo', month: '2026-12', amount: 50, kind: 'deposit' });
+    const completed = api.call('fund.transfer.complete', { fund_id: 'fund_demo', update_balance: true });
+    assert.equal(completed.ok, true);
+    assert.equal(completed.data.update_balance, true);
+    assert.equal(account(api, 'fold_reserve').balance, 850);
+    assert.equal(fund(api, 'fund_demo').pending_amount, 0);
+    assert.equal(account(api, 'm1_hysa').balance, 10000);
+  });
+
+  it('starts the Fold Reserve balance at the deposit when none was set yet', () => {
+    api.call('fund.link', { id: 'fund_demo', account_id: 'fold_reserve' });
+    api.call('fund.adjust', { id: 'fund_demo', month: '2026-12', amount: 50, kind: 'deposit' });
+    assert.equal(account(api, 'fold_reserve').balance_missing, true);
+    const completed = api.call('fund.transfer.complete', { fund_id: 'fund_demo', update_balance: true });
+    assert.equal(completed.ok, true);
+    assert.equal(completed.data.balance_was_missing, true);
+    assert.equal(account(api, 'fold_reserve').balance, 50);
+  });
+
+  it('rejects Transferred for Plaid-synced funds', () => {
+    api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'deposit' });
+    const res = api.call('fund.transfer.complete', { fund_id: 'fund_trips', update_balance: true });
+    assert.equal(res.ok, false);
+    assert.match(res.error.message, /Bank-synced funds stay pending/);
+    assert.equal(fund(api, 'fund_trips').pending_amount, 250);
+  });
+
+  it('keeps spend-from-fund math unchanged after a Fold Reserve transfer is completed', () => {
+    api.call('savings.balance.save', { account_id: 'fold_reserve', balance: 800, minimum_balance: 0 });
+    api.call('fund.link', { id: 'fund_demo', account_id: 'fold_reserve' });
+    api.call('fund.adjust', { id: 'fund_demo', month: '2026-12', amount: 50, kind: 'deposit' });
+    api.call('fund.transfer.complete', { fund_id: 'fund_demo', update_balance: true });
+    const beforeSpend = monthSummary(api, '2026-12');
+    api.call('fund.adjust', { id: 'fund_demo', month: '2026-12', amount: 20, kind: 'spend' });
+    assert.equal(fund(api, 'fund_demo').saved_amount, 430);
+    const afterSpend = monthSummary(api, '2026-12');
+    assert.equal(afterSpend.left_to_spend, beforeSpend.left_to_spend);
+    assert.equal(afterSpend.assigned_to_savings, beforeSpend.assigned_to_savings);
+    assert.equal(fund(api, 'fund_demo').monthly_target, 100);
+  });
+
+  it('offers an unlinked completed Fold Reserve deposit when a matching transfer is categorized', () => {
+    api.call('savings.balance.save', { account_id: 'fold_reserve', balance: 800, minimum_balance: 0 });
+    api.call('fund.link', { id: 'fund_demo', account_id: 'fold_reserve' });
+    const before = monthSummary(api, '2026-12');
+    api.call('fund.adjust', { id: 'fund_demo', month: '2026-12', amount: 50, kind: 'deposit' });
+    api.call('fund.transfer.complete', { fund_id: 'fund_demo', update_balance: true });
+    const afterDeposit = monthSummary(api, '2026-12');
+    assert.equal(fund(api, 'fund_demo').saved_amount, 450);
+    assert.equal(fund(api, 'fund_demo').pending_amount, 0);
+    assert.equal(afterDeposit.left_to_spend, before.left_to_spend - 50);
+
+    api.ss.getSheetByName('Transactions').appendRow([
+      'tx_fold_out_50', '2026-12-26', '2026-12', 'Sample Fold Reserve transfer', 50, 'Excluded', 'plaid',
+      '2026-12-26|sample fold reserve transfer|-5000|1', true, 'savings_investment',
+      '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'
+    ]);
+    const preview = api.call('tx.update', { tx_id: 'tx_fold_out_50', fund_id: 'fund_demo' });
+    assert.equal(preview.ok, true);
+    assert.equal(preview.data.needs_match_choice, true);
+    assert.equal(preview.data.candidates[0].kind, 'completed');
+    assert.equal(fund(api, 'fund_demo').saved_amount, 450);
+
+    const linked = api.call('tx.update', {
+      tx_id: 'tx_fold_out_50',
+      fund_id: 'fund_demo',
+      match_action: 'link',
+      match_move_id: preview.data.candidates[0].move_id
+    });
+    assert.equal(linked.ok, true);
+    assert.equal(linked.data.fund_matched, true);
+    assert.equal(fund(api, 'fund_demo').saved_amount, 450);
+    const afterLink = monthSummary(api, '2026-12');
+    assert.equal(afterLink.left_to_spend, afterDeposit.left_to_spend);
+    assert.equal(afterLink.assigned_to_savings, afterDeposit.assigned_to_savings);
+    assert.equal(afterLink.left_to_assign, afterDeposit.left_to_assign);
+
+    const moves = api.ss.getSheetByName('FundMoves').data.filter((row) => row[2] === 'fund_demo' && Number(row[3]) === 50);
+    assert.equal(moves.length, 1);
+    assert.equal(moves[0][6], 'tx_fold_out_50');
+    assert.equal(moves[0][7], 'completed');
+  });
+
+  it('does not offer a completed Fold Reserve deposit after it is already linked', () => {
+    api.call('savings.balance.save', { account_id: 'fold_reserve', balance: 800, minimum_balance: 0 });
+    api.call('fund.link', { id: 'fund_demo', account_id: 'fold_reserve' });
+    api.call('fund.adjust', { id: 'fund_demo', month: '2026-12', amount: 50, kind: 'deposit' });
+    api.call('fund.transfer.complete', { fund_id: 'fund_demo', update_balance: false });
+    api.ss.getSheetByName('Transactions').appendRow([
+      'tx_fold_out_50', '2026-12-26', '2026-12', 'Sample Fold Reserve transfer', 50, 'Excluded', 'plaid',
+      '2026-12-26|sample fold reserve transfer|-5000|1', true, 'savings_investment',
+      '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'
+    ]);
+    const preview = api.call('tx.update', { tx_id: 'tx_fold_out_50', fund_id: 'fund_demo' });
+    api.call('tx.update', {
+      tx_id: 'tx_fold_out_50',
+      fund_id: 'fund_demo',
+      match_action: 'link',
+      match_move_id: preview.data.candidates[0].move_id
+    });
+
+    api.ss.getSheetByName('Transactions').appendRow([
+      'tx_fold_out_50b', '2026-12-27', '2026-12', 'Sample second Fold Reserve transfer', 50, 'Excluded', 'fold_csv',
+      '2026-12-27|sample second fold reserve transfer|-5000|1', true, 'savings_investment',
+      '2026-12-27T00:00:00.000Z', '2026-12-27T00:00:00.000Z'
+    ]);
+    const second = api.call('tx.update', { tx_id: 'tx_fold_out_50b', fund_id: 'fund_demo' });
+    const completedCandidates = ((second.data && second.data.candidates) || []).filter((c) => c.kind === 'completed');
+    assert.equal(completedCandidates.length, 0);
+  });
+
+  it('matches a later Fold CSV transfer to a completed Fold Reserve deposit without double-counting', () => {
+    api.call('savings.balance.save', { account_id: 'fold_reserve', balance: 800, minimum_balance: 0 });
+    api.call('fund.link', { id: 'fund_demo', account_id: 'fold_reserve' });
+    api.call('fund.adjust', { id: 'fund_demo', month: '2026-12', amount: 50, kind: 'deposit' });
+    api.call('fund.transfer.complete', { fund_id: 'fund_demo', update_balance: true });
+    const afterDeposit = monthSummary(api, '2026-12');
+    const imported = api.call('csv.import', { files: ['date,desc,amount\n2026-12-22,Sample fold reserve transfer,-50\n'] });
+    assert.equal(imported.ok, true);
+    const tx = api.call('budget.get', { month: '2026-12' }).data.transactions.find((t) => t.description === 'Sample fold reserve transfer');
+    assert.ok(tx);
+    const preview = api.call('tx.update', { tx_id: tx.tx_id, fund_id: 'fund_demo' });
+    assert.equal(preview.data.needs_match_choice, true);
+    const linked = api.call('tx.update', {
+      tx_id: tx.tx_id,
+      fund_id: 'fund_demo',
+      match_action: 'link',
+      match_move_id: preview.data.candidates[0].move_id
+    });
+    assert.equal(linked.data.fund_matched, true);
+    assert.equal(fund(api, 'fund_demo').saved_amount, 450);
+    assert.equal(monthSummary(api, '2026-12').left_to_spend, afterDeposit.left_to_spend);
+  });
+});

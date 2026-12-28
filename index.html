@@ -414,7 +414,7 @@
           </span>
           <div>
             <div id="fund-adjust-account-name" class="fund-dest-name">Goes to savings</div>
-            <p class="assign-help">Shows as pending until the transfer appears in the bank sync</p>
+            <p id="fund-adjust-account-help" class="assign-help">Shows as pending until the transfer appears in the bank sync</p>
           </div>
         </div>
       </div>
@@ -464,7 +464,7 @@
       <div class="field">
         <span class="field-label">Savings account</span>
         <div id="fund-account-pills" class="pill-grid" role="radiogroup" aria-label="Linked savings account"></div>
-        <p class="assign-help">Only M1 High-Yield Savings, Schwab Family Saving, or Navy Federal savings can be linked. Leave unlinked to keep the current fund behavior.</p>
+        <p class="assign-help">Only M1 High-Yield Savings, Schwab Family Saving, Navy Federal savings, or Fold Reserve can be linked. Leave unlinked to keep the current fund behavior.</p>
       </div>
       <div class="field">
         <span class="field-label">Icon</span>
@@ -692,6 +692,40 @@
       </div>
     </main>
   </div>
+
+  <dialog id="sheet-fold-balance" class="sheet" aria-labelledby="sheet-fold-balance-title">
+    <form id="form-fold-balance" class="sheet-body" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div class="tx-sheet-heading">
+          <h2 id="sheet-fold-balance-title" class="sheet-title">Edit Fold Reserve</h2>
+          <p id="sheet-fold-balance-sub" class="sheet-subtitle">Manual balance, not synced from the bank</p>
+        </div>
+        <button type="button" class="icon-btn sheet-close" data-close="sheet-fold-balance" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="field">
+        <label for="fold-balance-amount" class="field-label">Current balance</label>
+        <div class="amount-input-wrap">
+          <span class="amount-prefix" aria-hidden="true">$</span>
+          <input id="fold-balance-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" class="amount-input tabular" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="fold-minimum-amount" class="field-label">Minimum balance, kept aside</label>
+        <div class="amount-input-wrap">
+          <span class="amount-prefix" aria-hidden="true">$</span>
+          <input id="fold-minimum-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" class="amount-input tabular" />
+        </div>
+      </div>
+      <p class="assign-help">Fold Reserve is not synced. Enter the balance you see in Fold. Bank-synced accounts stay read-only.</p>
+      <p id="fold-balance-error" class="inline-error" role="alert" hidden></p>
+      <div class="sheet-footer">
+        <button id="btn-save-fold-balance" type="submit" class="action-btn action-primary full-width">Save Fold Reserve</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 

@@ -34,8 +34,10 @@
 - Tap **−** to spend money already in the fund, or switch to **Return to budget** to put money back into the selected month.
 - Tap a fund's name to edit it. Raising **Saved so far** takes money from the selected month; lowering it returns money to that month. Deleting a fund returns its saved amount to the selected month (tap twice to confirm).
 - Tap **+ Add** to create a new fund. Any starting saved amount comes from the selected month.
-- Tap **Savings accounts** to see each linked account's synced balance, minimum kept aside, fund allocations, and unassigned money. Tap **Adjust** to change the minimum or allocations. Assigning money already in savings does not change this month's Available to spend.
-- Link a fund to M1 High-Yield Savings, Schwab Family Saving, or Navy Federal savings from the fund editor. A deposit to a linked fund comes from the month you are viewing and stays pending until the bank transfer appears.
+- Tap **Savings accounts** to see each linked account's balance, minimum kept aside, fund allocations, and unassigned money. Tap **Adjust** to change the minimum or allocations. Assigning money already in savings does not change this month's Available to spend.
+- Fold Reserve is a manual account. It is labeled **Manual**. Tap **Edit Fold Reserve balance** to enter the balance you see in Fold and the minimum to keep aside. Bank-synced accounts stay read-only.
+- Link a fund to M1 High-Yield Savings, Schwab Family Saving, Navy Federal savings, or Fold Reserve from the fund editor. A deposit to a linked fund comes from the month you are viewing and stays pending until the bank transfer appears, or until you tap **Transferred** on a Fold Reserve fund.
+- After you move the money in Fold, tap **Transferred**. If Fold Reserve already has a balance, **Also add $X to Fold Reserve balance** starts checked so one tap keeps the recorded balance in sync. Uncheck it if you already updated the balance. If no balance is set yet, the box starts unchecked.
 - To record a bank transfer that is already in the transaction list, tap it and choose the sinking fund. This works for excluded transfers too. If both sides of the transfer are listed, or you already recorded the deposit, the app links them instead of counting the money twice. Tap **Undo sinking fund transfer** to reverse it.
 - If a savings balance has not been synced yet, the account shows that the balance is unavailable. The app does not invent a balance.
 

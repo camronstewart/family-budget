@@ -327,6 +327,146 @@ test('excluded transfer can be categorized to a sinking fund and undone', async 
   await expect(page.locator('#hero-spent-line')).toContainText('Savings $0');
 });
 
+async function setFoldReserveBalance(page, balance, minimum) {
+  if (await page.locator('#savings-view').isHidden()) {
+    await page.click('#btn-open-savings');
+  }
+  await expect(page.locator('#savings-view')).toContainText('Fold Reserve');
+  await page.getByRole('button', { name: /Fold Reserve balance/ }).click();
+  await expect(page.locator('#sheet-fold-balance')).toBeVisible();
+  await page.fill('#fold-balance-amount', String(balance));
+  await page.fill('#fold-minimum-amount', String(minimum));
+  await page.click('#btn-save-fold-balance');
+  await expect(page.locator('#savings-view')).toContainText('$' + Number(balance).toLocaleString('en-US'));
+}
+
+async function linkCarRepairToFold(page) {
+  await page.getByRole('button', { name: 'Edit Car repair sinking fund' }).click();
+  await page.locator('#fund-account-pills .cat-pill', { hasText: 'Fold Reserve' }).click();
+  await page.click('#btn-save-fund');
+  await expect(page.locator('#funds-list')).toContainText('In Fold Reserve');
+}
+
+test('Fold Reserve is manual, editable, and persists across reload', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await page.click('#btn-open-savings');
+  const foldCard = page.locator('.savings-account-card', { hasText: 'Fold Reserve' });
+  await expect(foldCard).toContainText('Manual');
+  await expect(foldCard).toContainText('No Fold Reserve balance set yet');
+  await expect(page.locator('.savings-account-card', { hasText: 'M1 High-Yield Savings' })).toContainText('Actual balance from bank sync');
+  await expect(page.locator('.savings-account-card', { hasText: 'M1 High-Yield Savings' }).getByRole('button', { name: /Fold Reserve balance/ })).toHaveCount(0);
+  await setFoldReserveBalance(page, 800, 100);
+  await expect(foldCard).toContainText('$800');
+  await expect(foldCard).toContainText('Minimum balance, kept aside');
+  await expect(foldCard).toContainText('$100');
+  await expect(foldCard).toContainText('Available for sinking funds');
+  await expect(foldCard).toContainText('$700');
+  await expect(foldCard).toContainText('Updated');
+  await page.reload();
+  await expect(page.locator('#app-view')).toBeVisible();
+  await page.click('#btn-open-savings');
+  await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$800');
+  await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$100');
+});
+
+test('linking a fund to Fold Reserve updates allocated and unassigned cash', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await setFoldReserveBalance(page, 800, 100);
+  await page.click('#btn-savings-back');
+  await linkCarRepairToFold(page);
+  await page.click('#btn-open-savings');
+  const foldCard = page.locator('.savings-account-card', { hasText: 'Fold Reserve' });
+  await expect(foldCard).toContainText('$800');
+  await expect(page.locator('#savings-view')).toContainText('Car repair');
+  await expect(page.locator('#savings-view')).toContainText('$400');
+  await expect(page.locator('#savings-view')).toContainText('Unassigned');
+  await expect(page.locator('#savings-view')).toContainText('$300');
+});
+
+test('Fold Reserve deposit stays pending until Transferred and can update the balance', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await setFoldReserveBalance(page, 800, 0);
+  await page.click('#btn-savings-back');
+  await linkCarRepairToFold(page);
+  await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
+  await expect(page.locator('#fund-adjust-account')).toContainText('Goes to Fold Reserve');
+  await expect(page.locator('#fund-adjust-account-help')).toContainText('tap Transferred');
+  await page.fill('#fund-adjust-amount', '50');
+  await page.click('#btn-save-fund-adjust');
+  const car = page.locator('.fund-item', { hasText: 'Car repair' });
+  await expect(car).toContainText('Pending transfer');
+  await expect(car.getByRole('button', { name: /Transferred:/ })).toBeVisible();
+  await expect(car.locator('#fold-add-balance-month-fund_demo')).toBeChecked();
+  await car.getByRole('button', { name: /Transferred:/ }).click();
+  await expect(car).not.toContainText('Pending transfer');
+  await expect(car.getByRole('button', { name: /Transferred:/ })).toHaveCount(0);
+  await page.click('#btn-open-savings');
+  await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$850');
+  await page.reload();
+  await expect(page.locator('#app-view')).toBeVisible();
+  await expect(page.locator('.fund-item', { hasText: 'Car repair' })).not.toContainText('Pending transfer');
+  await page.click('#btn-open-savings');
+  await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$850');
+});
+
+test('Fold Reserve flows stay usable at 320px width', async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await setFoldReserveBalance(page, 800, 100);
+  await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('Manual');
+  await page.click('#btn-savings-back');
+  await linkCarRepairToFold(page);
+  await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
+  await page.fill('#fund-adjust-amount', '50');
+  await page.click('#btn-save-fund-adjust');
+  const transferred = page.locator('.fund-item', { hasText: 'Car repair' }).getByRole('button', { name: /Transferred:/ });
+  await expect(transferred).toBeVisible();
+  const box = await transferred.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  await transferred.click();
+  await expect(page.locator('.fund-item', { hasText: 'Car repair' })).not.toContainText('Pending transfer');
+});
+
+test('categorizing a later transfer links to a completed Fold Reserve deposit without double-counting', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await setFoldReserveBalance(page, 800, 0);
+  await page.click('#btn-savings-back');
+  await linkCarRepairToFold(page);
+  await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
+  await page.fill('#fund-adjust-amount', '250');
+  await page.click('#btn-save-fund-adjust');
+  const car = page.locator('.fund-item', { hasText: 'Car repair' });
+  await expect(car.getByRole('button', { name: /Transferred:/ })).toBeVisible();
+  await car.getByRole('button', { name: /Transferred:/ }).click();
+  await expect(car).not.toContainText('Pending transfer');
+  await expandIncome(page);
+  const availableAfterDeposit = await page.locator('#hero-amount').textContent();
+  const savingsAfterDeposit = await page.locator('#hero-spent-line').textContent();
+  await expect(car).toContainText('$650 / $1,200');
+
+  await page.click('#btn-view-excluded');
+  await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
+  await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Car repair' }).click();
+  await expect(page.locator('#tx-match-choice')).toBeVisible();
+  await expect(page.locator('#tx-match-message')).toContainText('already be counted');
+  await page.click('#btn-match-link');
+  await expect(page.locator('#hero-amount')).toHaveText(availableAfterDeposit);
+  await expect(page.locator('#hero-spent-line')).toHaveText(savingsAfterDeposit);
+  await expect(page.locator('.fund-item', { hasText: 'Car repair' })).toContainText('$650 / $1,200');
+  await expect(page.locator('.fund-item', { hasText: 'Car repair' })).not.toContainText('Pending transfer');
+
+  await page.reload();
+  await expect(page.locator('#app-view')).toBeVisible();
+  await expandIncome(page);
+  await expect(page.locator('#hero-amount')).toHaveText(availableAfterDeposit);
+  await expect(page.locator('.fund-item', { hasText: 'Car repair' })).toContainText('$650 / $1,200');
+});
+
 test('categorizing a transfer asks before linking a pending deposit', async ({ page, request }) => {
   await request.post('/test/seed-savings');
   await openApp(page);

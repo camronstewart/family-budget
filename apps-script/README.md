@@ -39,9 +39,11 @@ Create or let the app create a tab named `SavingsBalances` with this header row:
 | `schwab_family` | Schwab Family Saving |  |  |
 | `navy_federal` | Navy Federal savings |  |  |
 
+Fold Reserve (`fold_reserve`) is a manual account. The household edits its balance in the app. Daily sync must not write or delete a `fold_reserve` row.
+
 Rules for the daily sync:
 
-- Write only these three savings accounts. Do not write any other M1 account.
+- Write only these three savings accounts. Do not write any other M1 account. Do not write `fold_reserve`.
 - `balance` is the actual current balance in dollars. If the sync cannot fetch an account, leave `balance` blank. Do not write `0` unless the bank reports zero.
 - `last_updated` is an ISO-8601 timestamp of the successful fetch, stored as text.
 - Update the matching `account_id` row. Do not append a second row for the same account.
@@ -85,12 +87,14 @@ Existing excluded refunds already stored with that needs-review reason stay excl
 - `plan.save` `{ month, allocations: [{ category, target_amount }], savings_amount? }` — writes this month only
 - `fund.adjust` `{ id, month, amount, kind: "deposit"|"spend"|"return" }`
 - `fund.save` and `fund.delete` also require `month` (`YYYY-MM` text)
-- `fund.save` / `fund.link` may include `account_id`: `m1_hysa`, `schwab_family`, or `navy_federal`
+- `fund.save` / `fund.link` may include `account_id`: `m1_hysa`, `schwab_family`, `navy_federal`, or `fold_reserve`
 - `savings.account.save` `{ account_id, minimum_balance }`
+- `savings.balance.save` `{ account_id, balance, minimum_balance? }` — Fold Reserve only. Writes `SavingsBalances` with a fresh ISO `last_updated`. Rejects Plaid-synced accounts.
+- `fund.transfer.complete` `{ fund_id, move_id?, update_balance? }` — marks pending Fold Reserve deposits `completed`. `update_balance: true` adds the completed amount to the Fold Reserve balance, or starts the balance at that amount if none is set. Rejects bank-synced funds.
 - `savings.allocate` `{ account_id, minimum_balance?, allocations: [{ fund_id, amount }] }` — assigns money already in savings and does not change the month
 - `moves.preview` `{ month, tx_ids?, move_targets? }`
 - `moves.apply` `{ month, tx_ids, move_targets, request_id }` — recategorize selected transactions for that month; optional target move stays in that month. If an Apply is interrupted, `budget.get` returns `pending_move` for that month. Finish it with `moves.apply` `{ month, finish_pending: true }`. A different new selection is rejected until that unfinished move is finished. Later household target or category edits stay unchanged.
 - `tx.refund` `{ tx_id, category, mark_refund: true }` — count an excluded credit as a refund
-- `tx.update` `{ tx_id, fund_id }` categorizes a transaction as a transfer to that sinking fund. Send `fund_id: ""` to undo. If the amount may already be counted, the response asks the user to send `match_action: "link"` or `"separate"`.
+- `tx.update` `{ tx_id, fund_id }` categorizes a transaction as a transfer to that sinking fund. Send `fund_id: ""` to undo. If the amount may already be counted, the response asks the user to send `match_action: "link"` or `"separate"`. Match candidates include a pending linked deposit and an unlinked completed Fold Reserve deposit (`status: completed`, no `tx_id`). Linking attaches the transaction to that existing `FundMoves` row and does not deduct the month or raise the fund again.
 
-Available to spend = budgeted income − savings − spent. Savings includes extra savings plus this month's sinking-fund deposits, sweeps, saved-amount changes, and categorized transfers. Assigning money already in savings does not change Available to spend. A linked monthly deposit stays pending until the household categorizes the bank transfer and confirms it is the same money.
+Available to spend = budgeted income − savings − spent. Savings includes extra savings plus this month's sinking-fund deposits, sweeps, saved-amount changes, and categorized transfers. Assigning money already in savings does not change Available to spend. A linked monthly deposit stays pending until the household categorizes the bank transfer and confirms it is the same money, or until they tap Transferred on a Fold Reserve fund. Completing a Fold Reserve transfer does not change the month again. If the checking transfer arrives later, categorize it and link it to that completed deposit so the month is not deducted twice.

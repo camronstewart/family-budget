@@ -45,9 +45,10 @@
   };
 
   const SAVINGS_ACCOUNTS = [
-    { account_id: 'm1_hysa', name: 'M1 High-Yield Savings' },
-    { account_id: 'schwab_family', name: 'Schwab Family Saving' },
-    { account_id: 'navy_federal', name: 'Navy Federal savings' }
+    { account_id: 'm1_hysa', name: 'M1 High-Yield Savings', is_manual: false, source: 'plaid' },
+    { account_id: 'schwab_family', name: 'Schwab Family Saving', is_manual: false, source: 'plaid' },
+    { account_id: 'navy_federal', name: 'Navy Federal savings', is_manual: false, source: 'plaid' },
+    { account_id: 'fold_reserve', name: 'Fold Reserve', is_manual: true, source: 'manual' }
   ];
   const FUND_BAR_COLORS = ['#1c1917', '#78716c', '#d97706', '#2563eb', '#15803d'];
 
@@ -1120,10 +1121,13 @@
       const goal = Number(f.goal_amount || 0);
       const pct = goal > 0 ? Math.min(100, (saved / goal) * 100) : 0;
 
+      const item = document.createElement('div');
+      item.className = 'fund-item';
+      item.setAttribute('role', 'listitem');
+      item.dataset.fundId = f.id;
+
       const row = document.createElement('div');
       row.className = 'fund-row';
-      row.setAttribute('role', 'listitem');
-      row.dataset.fundId = f.id;
 
       const main = document.createElement('button');
       main.type = 'button';
@@ -1193,7 +1197,83 @@
       actions.append(minus, plus);
 
       row.append(main, actions);
-      list.appendChild(row);
+      item.appendChild(row);
+      if (f.account_is_manual && Number(f.pending_amount) > 0) {
+        item.appendChild(renderManualPendingPanel(f, 'month'));
+      }
+      list.appendChild(item);
+    }
+  }
+
+  function foldReserveAccount() {
+    return accountById('fold_reserve');
+  }
+
+  function renderManualPendingPanel(fund, scope) {
+    const pending = Number(fund.pending_amount || 0);
+    const account = foldReserveAccount();
+    const balanceSet = account && !account.balance_missing;
+    const panel = document.createElement('div');
+    panel.className = 'fund-pending-panel';
+    panel.dataset.fundId = fund.id;
+    const boxId = 'fold-add-balance-' + (scope || 'month') + '-' + fund.id;
+
+    const badge = document.createElement('span');
+    badge.className = 'fund-pending-badge';
+    badge.textContent = 'Pending transfer · ' + formatMoney(pending, true);
+    panel.appendChild(badge);
+
+    const help = document.createElement('p');
+    help.className = 'assign-help';
+    help.textContent = balanceSet
+      ? 'Tap Transferred after you move this money in Fold. Uncheck the box if you already updated the Fold Reserve balance.'
+      : 'Fold Reserve has no balance yet. Leave the box off and set the balance on Savings accounts, or check it to start the recorded balance at this deposit.';
+    panel.appendChild(help);
+
+    const toggle = document.createElement('label');
+    toggle.className = 'remember-toggle';
+    toggle.setAttribute('for', boxId);
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.id = boxId;
+    box.checked = !!balanceSet;
+    box.dataset.fundId = fund.id;
+    const sw = document.createElement('span');
+    sw.className = 'remember-switch';
+    sw.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'remember-text';
+    text.textContent = 'Also add ' + formatMoney(pending, true) + ' to Fold Reserve balance';
+    toggle.append(box, sw, text);
+    panel.appendChild(toggle);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'action-btn action-primary fund-transferred-btn';
+    btn.textContent = 'Transferred';
+    btn.setAttribute('aria-label', 'Transferred: mark ' + formatMoney(pending, true) + ' moved to Fold Reserve for ' + fund.name);
+    btn.addEventListener('click', () => completeManualTransfer(fund, box.checked, btn));
+    panel.appendChild(btn);
+    return panel;
+  }
+
+  async function completeManualTransfer(fund, updateBalance, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api('fund.transfer.complete', {
+        fund_id: fund.id,
+        update_balance: !!updateBalance
+      });
+      const amount = res && res.amount ? res.amount : fund.pending_amount;
+      let toast = 'Marked ' + formatMoney(amount, true) + ' transferred to Fold Reserve';
+      if (updateBalance && res && res.balance !== null && res.balance !== undefined) {
+        toast += ' · balance ' + formatMoney(res.balance, true);
+      }
+      showToast(toast);
+      await loadBudget();
+    } catch (err) {
+      showToast(err.message || 'Could not mark the transfer.');
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -1249,6 +1329,9 @@
       if (fund.account_name) {
         accountCard.hidden = false;
         $('fund-adjust-account-name').textContent = 'Goes to ' + fund.account_name;
+        $('fund-adjust-account-help').textContent = fund.account_is_manual
+          ? 'Shows as pending until you tap Transferred after moving the money in Fold'
+          : 'Shows as pending until the transfer appears in the bank sync';
         summary.hidden = false;
         summary.innerHTML = '';
         [
@@ -2198,7 +2281,15 @@
       const titles = document.createElement('div');
       titles.innerHTML = '<div class="savings-account-name"></div><div class="savings-account-meta"></div><div class="savings-account-updated"></div>';
       titles.children[0].textContent = account.name;
-      titles.children[1].textContent = account.balance_missing ? 'No balance from bank sync yet' : 'Actual balance from bank sync';
+      if (account.is_manual) {
+        const pill = document.createElement('span');
+        pill.className = 'manual-pill';
+        pill.textContent = 'Manual';
+        titles.children[0].appendChild(pill);
+      }
+      titles.children[1].textContent = account.is_manual
+        ? (account.balance_missing ? 'No Fold Reserve balance set yet' : 'Manual balance, not synced from the bank')
+        : (account.balance_missing ? 'No balance from bank sync yet' : 'Actual balance from bank sync');
       titles.children[2].textContent = account.balance_missing ? '' : formatUpdated(account.last_updated);
       head.appendChild(titles);
       card.appendChild(head);
@@ -2219,8 +2310,19 @@
       const avail = document.createElement('div');
       avail.className = 'savings-line';
       avail.innerHTML = '<span>Available for sinking funds</span><strong class="tabular"></strong>';
-      avail.lastChild.textContent = account.available_for_funds === null ? 'Waiting for bank sync' : formatMoney(account.available_for_funds);
+      avail.lastChild.textContent = account.available_for_funds === null
+        ? (account.is_manual ? 'Set a Fold Reserve balance' : 'Waiting for bank sync')
+        : formatMoney(account.available_for_funds);
       card.append(minLine, avail);
+      if (account.is_manual) {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'action-btn action-secondary full-width savings-edit-balance';
+        edit.textContent = account.balance_missing ? 'Set Fold Reserve balance' : 'Edit Fold Reserve balance';
+        edit.setAttribute('aria-label', (account.balance_missing ? 'Set' : 'Edit') + ' Fold Reserve balance and minimum');
+        edit.addEventListener('click', openFoldBalanceSheet);
+        card.appendChild(edit);
+      }
       wrap.appendChild(card);
 
       const assignHead = document.createElement('div');
@@ -2266,8 +2368,24 @@
       if (account.pending_total > 0) {
         const pending = document.createElement('p');
         pending.className = 'assign-help';
-        pending.textContent = formatMoney(account.pending_total, true) + ' is pending transfer until the bank sync shows it.';
+        pending.textContent = account.is_manual
+          ? (formatMoney(account.pending_total, true) + ' is pending transfer until you tap Transferred.')
+          : (formatMoney(account.pending_total, true) + ' is pending transfer until the bank sync shows it.');
         wrap.appendChild(pending);
+        if (account.is_manual) {
+          const actions = document.createElement('div');
+          actions.className = 'savings-pending-actions';
+          (account.funds || []).forEach((linked) => {
+            if (!(Number(linked.pending_amount) > 0)) return;
+            const fund = ((state.data && state.data.sinking_funds) || []).find((f) => f.id === linked.id) || linked;
+            actions.appendChild(renderManualPendingPanel(Object.assign({}, fund, {
+              pending_amount: linked.pending_amount,
+              account_is_manual: true,
+              name: linked.name
+            }), 'savings'));
+          });
+          wrap.appendChild(actions);
+        }
       }
     });
     const note = document.createElement('p');
@@ -2311,7 +2429,9 @@
     const available = account.balance_missing ? null : round2(Math.max(0, Number(account.balance) - minimum));
     const unassigned = available === null ? null : round2(available - allocated);
     $('setup-minimum-help').textContent = account.balance_missing
-      ? 'Kept aside before any sinking funds are counted. Bank balance is not available yet.'
+      ? (account.is_manual
+        ? 'Kept aside before any sinking funds are counted. Set the Fold Reserve balance first.'
+        : 'Kept aside before any sinking funds are counted. Bank balance is not available yet.')
       : ('Kept aside before any sinking funds are counted. ' + formatMoney(account.balance) + ' − ' + formatMoney(minimum) + ' = ' + formatMoney(available) + ' available.');
     $('setup-assign-heading').textContent = available === null ? 'Assign sinking funds' : ('Assign the ' + formatMoney(available));
     const bar = $('setup-alloc-bar');
@@ -2336,6 +2456,52 @@
       warn.textContent = 'Allocations exceed the ' + formatMoney(available) + ' above the minimum by ' + formatMoney(allocated - available) + '.';
     } else {
       warn.hidden = true;
+    }
+  }
+
+  function openFoldBalanceSheet() {
+    const account = foldReserveAccount();
+    if (!account) return;
+    $('fold-balance-amount').value = account.balance_missing ? '' : String(account.balance);
+    $('fold-minimum-amount').value = String(account.minimum_balance || 0);
+    $('fold-balance-error').hidden = true;
+    $('sheet-fold-balance').showModal();
+    setTimeout(() => $('fold-balance-amount').focus(), 60);
+  }
+
+  async function submitFoldBalance(e) {
+    e.preventDefault();
+    const errEl = $('fold-balance-error');
+    const balance = parseMoneyInput($('fold-balance-amount').value);
+    const minimum = parseMoneyInput($('fold-minimum-amount').value);
+    if ($('fold-balance-amount').value.trim() === '' || !isFinite(balance) || balance < 0) {
+      errEl.textContent = 'Enter a Fold Reserve balance of $0 or more.';
+      errEl.hidden = false;
+      return;
+    }
+    if (!isFinite(minimum) || minimum < 0) {
+      errEl.textContent = 'Enter a minimum balance of $0 or more.';
+      errEl.hidden = false;
+      return;
+    }
+    const btn = $('btn-save-fold-balance');
+    btn.disabled = true;
+    try {
+      await api('savings.balance.save', {
+        account_id: 'fold_reserve',
+        balance: balance,
+        minimum_balance: minimum
+      });
+      $('sheet-fold-balance').close();
+      showToast('Saved Fold Reserve balance (' + formatMoney(balance, true) + ')');
+      await loadBudget();
+      if (state.view === 'savings') renderSavingsOverview();
+      if (state.view === 'savings-setup') renderSavingsSetup(true);
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not save Fold Reserve.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -2863,6 +3029,7 @@
     $('form-fund').addEventListener('submit', submitFundForm);
     $('btn-delete-fund').addEventListener('click', handleDeleteFund);
     $('form-fund-adjust').addEventListener('submit', submitFundAdjust);
+    $('form-fold-balance').addEventListener('submit', submitFoldBalance);
     $('fund-adjust-amount').addEventListener('input', renderFundAdjustCopy);
     document.querySelectorAll('#fund-adjust-modes [data-fund-mode]').forEach((btn) => {
       btn.addEventListener('click', () => setFundUseMode(btn.dataset.fundMode));

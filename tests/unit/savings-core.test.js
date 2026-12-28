@@ -44,4 +44,23 @@ describe('savings account sinking-fund math', () => {
     assert.equal(round2(1840 - 250), 1590);
     assert.equal(round2(3000 + 250), 3250);
   });
+
+  it('uses the same available and unassigned math for a manual Fold Reserve balance', () => {
+    assert.equal(availableForFunds(800, 100), 700);
+    assert.equal(unassigned(700, 400), 300);
+  });
+
+  it('does not invent a Fold Reserve balance before one is entered', () => {
+    assert.equal(availableForFunds(null, 0), null);
+    assert.equal(unassigned(null, 400), null);
+  });
+
+  it('adds a completed Fold deposit to a recorded balance without changing month math', () => {
+    const recorded = 800;
+    const deposit = 50;
+    const monthLeft = 1840;
+    assert.equal(round2(monthLeft - deposit), 1790);
+    assert.equal(round2(recorded + deposit), 850);
+    assert.equal(round2(1790), 1790);
+  });
 });

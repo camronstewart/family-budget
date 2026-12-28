@@ -80,8 +80,10 @@ function dispatchAction_(ss, auth, action, req) {
     case 'savings.save': return handleSavingsSave_(ss, req);
     case 'plan.save':   return handlePlanSave_(ss, req);
     case 'savings.account.save': return handleSavingsAccountSave_(ss, req);
+    case 'savings.balance.save': return handleSavingsBalanceSave_(ss, req);
     case 'savings.allocate': return handleSavingsAllocate_(ss, req);
     case 'fund.link':   return handleFundLink_(ss, req);
+    case 'fund.transfer.complete': return handleFundTransferComplete_(ss, req);
     case 'moves.preview': return handleMovesPreview_(ss, req);
     case 'moves.apply': return handleMovesApply_(ss, req);
     case 'tx.refund':   return handleTxRefund_(ss, req);
