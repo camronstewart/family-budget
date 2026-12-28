@@ -99,6 +99,9 @@ Balancing must be obvious:
 - Savings accounts show the synced balance, last-updated time, minimum kept aside, amount available for sinking funds, each fund allocation, and unassigned money. Missing balances say they are unavailable.
 - Fold Reserve is labeled Manual, shows its last-updated time, and has a 44px control to edit the balance and minimum. Bank-synced balances stay read-only.
 - Assigning money already in savings does not change this month's Available to spend. A linked monthly deposit shows the pending transfer and Available to spend before and after.
+- Creating a sinking fund with an opening balance offers Already in savings. When that is on, the opening balance counts as pre-existing savings and does not reduce this month or create a pending transfer.
+- Deleting a sinking fund returns only this month's deposits to Available to spend. Earlier saved money stays out of this month, and the confirmation says so.
+- A savings account below its minimum shows a warning even when $0 is assigned to funds.
 - A Fold Reserve deposit stays pending until Transferred. The confirmation can add the deposit to the recorded Fold Reserve balance in the same tap, and leaves the box off when no balance is set yet.
 - Month switch updates every income figure.
 

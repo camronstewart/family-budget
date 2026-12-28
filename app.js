@@ -41,7 +41,9 @@
     applyingMoves: false,
     refundCategory: '',
     spendView: 'all',
-    incomeExpanded: false
+    incomeExpanded: false,
+    txEditType: 'expense',
+    fundAlreadyInSavingsTouched: false
   };
 
   const SAVINGS_ACCOUNTS = [
@@ -95,6 +97,15 @@
     if (data.month) state.month = data.month;
     $('app-view').classList.remove('is-unloaded');
     renderAll();
+  }
+
+  function restoreScroll(scrollY) {
+    window.scrollTo(0, scrollY);
+    requestAnimationFrame(() => window.scrollTo(0, scrollY));
+  }
+
+  function reloadBudgetKeepingScroll() {
+    return loadBudget({ preserveScroll: true });
   }
 
   function currentMonthLocal() {
@@ -223,7 +234,9 @@
     });
   }
 
-  async function loadBudget() {
+  async function loadBudget(options) {
+    const preserveScroll = !!(options && options.preserveScroll);
+    const scrollY = preserveScroll ? window.scrollY : 0;
     $('month-label').textContent = formatMonthLabel(state.month);
     const refreshBtn = $('btn-refresh');
     refreshBtn.classList.add('is-spinning');
@@ -235,8 +248,9 @@
       const data = await api('budget.get', { month: state.month });
       state.data = data;
       $('app-view').classList.remove('is-unloaded');
-      window.scrollTo(0, 0);
       renderAll();
+      if (preserveScroll) restoreScroll(scrollY);
+      else window.scrollTo(0, 0);
     } catch (err) {
       $('load-error-text').textContent = state.data
         ? ((err.message || 'Could not load this month.') + ' The last loaded month is still shown.')
@@ -745,6 +759,52 @@
     }
   }
 
+  function txFieldsDirty(tx) {
+    if (!tx) return false;
+    const amount = round2(parseMoneyInput($('tx-edit-amount').value));
+    const date = $('tx-edit-date').value;
+    const note = $('tx-edit-note').value.trim();
+    const type = state.txEditType;
+    const originalType = isIncomeTx(tx) ? 'income' : 'expense';
+    return amount !== round2(tx.amount)
+      || date !== String(tx.date || '').slice(0, 10)
+      || note !== String(tx.description || '')
+      || (!isRefundTx(tx) && type !== originalType);
+  }
+
+  function updateTxSaveButton() {
+    const tx = state.editingTx;
+    const remember = $('tx-remember').checked;
+    const dirty = txFieldsDirty(tx);
+    const catChanged = tx && state.txSelectedCategory && state.txSelectedCategory !== tx.category;
+    $('btn-save-tx').hidden = !(remember || dirty || catChanged);
+  }
+
+  function setTxEditType(type) {
+    const next = type === 'income' ? 'income' : 'expense';
+    state.txEditType = next;
+    document.querySelectorAll('#tx-type-toggle [data-tx-type]').forEach((btn) => {
+      const active = btn.dataset.txType === next;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    const income = next === 'income';
+    $('tx-remember-box').hidden = income || isRefundTx(state.editingTx);
+    $('btn-toggle-split').hidden = income;
+    $('tx-category-field').hidden = income;
+    $('tx-fund-field').hidden = income;
+    updateTxSaveButton();
+  }
+
+  function fillTxEditFields(tx) {
+    $('tx-edit-amount').value = Number(tx.amount || 0).toFixed(2);
+    $('tx-edit-date').value = String(tx.date || '').slice(0, 10);
+    $('tx-edit-note').value = tx.description || '';
+    $('tx-edit-error').hidden = true;
+    $('tx-type-toggle').hidden = isRefundTx(tx);
+    setTxEditType(isIncomeTx(tx) ? 'income' : 'expense');
+  }
+
   function openTxSheet(tx) {
     state.editingTx = tx;
     state.deleteConfirmArmed = false;
@@ -759,13 +819,14 @@
 
     $('tx-merchant-pattern').value = suggestMerchantKeyword(tx.description || '');
     setRemember(false);
+    fillTxEditFields(tx);
 
     const income = isIncomeTx(tx);
     $('tx-remember-box').hidden = income;
     $('btn-toggle-split').hidden = income;
     resetSplitPanel();
     updateExcludeButton(tx);
-    $('tx-category-pills').parentElement.hidden = income;
+    $('tx-category-field').hidden = income;
     $('tx-fund-field').hidden = income;
     state.txSelectedFundId = tx.fund_id || '';
     state.pendingFundMatch = null;
@@ -777,9 +838,10 @@
     const pick = async (newCat) => {
       state.txSelectedCategory = newCat;
       state.txSelectedFundId = '';
-      if ($('tx-remember').checked) {
+      if ($('tx-remember').checked || txFieldsDirty(tx) || state.txEditType === 'income') {
         renderCategoryPills($('tx-category-pills'), buckets, newCat, pick);
         updateRememberPreview();
+        updateTxSaveButton();
         return;
       }
       if (newCat === tx.category && !tx.fund_id) {
@@ -790,6 +852,7 @@
     };
     renderCategoryPills($('tx-category-pills'), buckets, tx.fund_id ? '' : tx.category, pick);
     renderTxFundPills(tx);
+    updateTxSaveButton();
 
     $('sheet-tx').showModal();
   }
@@ -797,16 +860,64 @@
   async function saveTxSheet() {
     const tx = state.editingTx;
     if (!tx) return;
+    const errEl = $('tx-edit-error');
     const remember = $('tx-remember').checked;
-    const newCat = state.txSelectedCategory || tx.category;
-    if (!remember && newCat === tx.category) {
-      $('sheet-tx').close();
+    const amount = round2(parseMoneyInput($('tx-edit-amount').value));
+    const date = $('tx-edit-date').value;
+    const note = $('tx-edit-note').value.trim();
+    if (!isFinite(amount) || amount <= 0) {
+      errEl.textContent = 'Enter an amount greater than $0.';
+      errEl.hidden = false;
       return;
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      errEl.textContent = 'Enter a valid date.';
+      errEl.hidden = false;
+      return;
+    }
+    const wantsIncome = !isRefundTx(tx) && state.txEditType === 'income';
+    let newCat = state.txSelectedCategory || tx.category;
+    if (wantsIncome) newCat = 'Income';
+    else if (isIncomeCategoryName(newCat) || !newCat) {
+      errEl.textContent = 'Choose a spending category for this expense.';
+      errEl.hidden = false;
+      return;
+    }
+    errEl.hidden = true;
     const btn = $('btn-save-tx');
     btn.disabled = true;
-    await applyTxCategory(tx, newCat, remember);
-    btn.disabled = false;
+    try {
+      const payload = {
+        tx_id: tx.tx_id,
+        amount: amount,
+        date: date,
+        description: note || tx.description || newCat,
+        category: newCat,
+        type: wantsIncome ? 'income' : 'expense'
+      };
+      if (wantsIncome || (tx.fund_id && newCat !== tx.category)) payload.fund_id = '';
+      if (remember && !wantsIncome) {
+        payload.remember_merchant = true;
+        payload.merchant_pattern = $('tx-merchant-pattern').value.trim() || suggestMerchantKeyword(payload.description);
+      }
+      const res = await api('tx.update', payload);
+      $('sheet-tx').close();
+      if (remember && res && res.rule_saved) {
+        showToast('Saved transaction · remembered "' + payload.merchant_pattern + '"');
+      } else {
+        showToast('Saved transaction');
+      }
+      await reloadBudgetKeepingScroll();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not save this transaction.';
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function isIncomeCategoryName(cat) {
+    return String(cat || '').trim().toLowerCase() === 'income';
   }
 
   async function handleDeleteTx() {
@@ -824,7 +935,7 @@
       await api('tx.delete', { tx_id: state.editingTx.tx_id });
       $('sheet-tx').close();
       showToast('Transaction deleted');
-      await loadBudget();
+      await reloadBudgetKeepingScroll();
     } catch (err) {
       showToast(err.message || 'Could not delete transaction');
       delBtn.disabled = false;
@@ -978,8 +1089,8 @@
   function setRemember(on) {
     $('tx-remember').checked = on;
     $('tx-remember-detail').hidden = !on;
-    $('btn-save-tx').hidden = !on;
     if (on) updateRememberPreview();
+    updateTxSaveButton();
   }
 
   function renderTxFundPills(tx) {
@@ -1025,7 +1136,7 @@
     showToast(res && res.fund_matched
       ? 'Linked to ' + ((fund && fund.name) || 'sinking fund') + ' · already counted'
       : 'Moved ' + formatMoney(tx.amount, true) + ' to ' + ((fund && fund.name) || 'sinking fund'));
-    await loadBudget();
+    await reloadBudgetKeepingScroll();
   }
 
   async function applyTxFund(tx, fundId) {
@@ -1058,7 +1169,7 @@
       await api('tx.update', { tx_id: tx.tx_id, fund_id: '' });
       $('sheet-tx').close();
       showToast('Undid sinking fund transfer');
-      await loadBudget();
+      await reloadBudgetKeepingScroll();
     } catch (err) {
       showToast(err.message || 'Could not undo this transfer');
     }
@@ -1078,7 +1189,7 @@
       } else {
         showToast('Moved to ' + newCat);
       }
-      await loadBudget();
+      await reloadBudgetKeepingScroll();
     } catch (err) {
       showToast(err.message || 'Could not update category');
     }
@@ -1488,6 +1599,56 @@
     }
   }
 
+  function belowMinimumWarning(account, allocatedOverride) {
+    if (!account || account.balance_missing) return '';
+    const balance = Number(account.balance || 0);
+    const minimum = Number(account.minimum_balance || 0);
+    const allocated = allocatedOverride !== undefined
+      ? Number(allocatedOverride || 0)
+      : Number(account.allocated || 0);
+    if (balance - minimum < -0.001) {
+      return 'Balance is ' + formatMoney(balance) + ', which is ' + formatMoney(minimum - balance) + ' below the ' + formatMoney(minimum) + ' minimum.';
+    }
+    const remaining = round2(balance - allocated);
+    if (remaining - minimum < -0.001) {
+      return 'After allocations, ' + formatMoney(remaining) + ' remains, which is below the ' + formatMoney(minimum) + ' minimum.';
+    }
+    if (account.below_minimum) {
+      return 'This savings account is below its ' + formatMoney(minimum) + ' minimum.';
+    }
+    return '';
+  }
+
+  function fundDeleteConfirmLabel(fund) {
+    const saved = Number((fund && fund.saved_amount) || 0);
+    if (!(saved > 0)) return 'Tap again to confirm delete';
+    const monthLabel = formatMonthLabel(state.month);
+    if (fund && fund.account_id) {
+      return 'Tap again to delete. This month\'s deposits return to ' + monthLabel + '; already saved money stays in savings and is not added to Available to spend.';
+    }
+    return 'Tap again to delete. This month\'s deposits return to ' + monthLabel + '; earlier saved money is not added to Available to spend.';
+  }
+
+  function renderFundAlreadyInSavings(isNew) {
+    const box = $('fund-already-box');
+    box.hidden = !isNew;
+    if (!isNew) {
+      $('fund-already-saved').checked = false;
+      $('fund-saved-help').hidden = false;
+      return;
+    }
+    const saved = parseMoneyInput($('fund-saved').value);
+    if (!state.fundAlreadyInSavingsTouched) {
+      $('fund-already-saved').checked = isFinite(saved) && saved > 0;
+    }
+    const on = $('fund-already-saved').checked;
+    $('fund-saved-help').hidden = on;
+    $('fund-saved-help').textContent = 'Saved so far comes from ' + formatMonthLabel(state.month) + '. Raising it uses that month\'s available money. Lowering it returns money to that month.';
+    $('fund-already-help').textContent = on
+      ? 'This opening balance is already saved. It counts toward the fund and linked savings account, and it does not come out of this month or create a pending transfer.'
+      : 'Leave this off to take the opening balance from ' + formatMonthLabel(state.month) + ' as a new deposit.';
+  }
+
   function openFundSheet(fund) {
     state.editingFund = fund || null;
     state.fundDeleteArmed = false;
@@ -1498,9 +1659,12 @@
     $('fund-monthly').value = fund ? String(fund.monthly_target || 0) : '';
     $('fund-date').value = fund && /^\d{4}-\d{2}-\d{2}$/.test(fund.target_date || '') ? fund.target_date : (fund && /^\d{4}-\d{2}$/.test(fund.target_date || '') ? fund.target_date + '-01' : '');
     $('fund-error').hidden = true;
+    $('fund-saved-help').hidden = false;
     $('fund-saved-help').textContent = 'Saved so far comes from ' + formatMonthLabel(state.month) + '. Raising it uses that month\'s available money. Lowering it returns money to that month.';
     state.fundIcon = fund && fund.icon ? fund.icon : 'piggy';
     state.fundAccountId = fund && fund.account_id ? fund.account_id : '';
+    state.fundAlreadyInSavingsTouched = false;
+    renderFundAlreadyInSavings(!fund);
     renderFundAccountPicker(state.fundAccountId);
     renderFundIconPicker(state.fundIcon);
     const del = $('btn-delete-fund');
@@ -1526,9 +1690,10 @@
       return;
     }
     const previousSaved = state.editingFund ? Number(state.editingFund.saved_amount || 0) : 0;
+    const alreadyInSavings = !state.editingFund && $('fund-already-saved').checked && saved > 0;
     const increase = round2(saved - previousSaved);
     const available = monthAvailable();
-    if (increase > 0 && increase - available > 0.001) {
+    if (!alreadyInSavings && increase > 0 && increase - available > 0.001) {
       errEl.textContent = formatMonthLabel(state.month) + ' has ' + formatMoney(available, true) + ' available to spend. Saved so far can rise by ' + formatMoney(Math.max(0, available), true) + ' or less.';
       errEl.hidden = false;
       return;
@@ -1541,7 +1706,8 @@
       target_date: $('fund-date').value || '',
       icon: state.fundIcon || 'piggy',
       account_id: state.fundAccountId || '',
-      month: state.month
+      month: state.month,
+      already_in_savings: alreadyInSavings
     };
     if (state.editingFund) payload.id = state.editingFund.id;
     const btn = $('btn-save-fund');
@@ -1564,18 +1730,20 @@
     const del = $('btn-delete-fund');
     if (!state.fundDeleteArmed) {
       state.fundDeleteArmed = true;
-      const saved = Number(state.editingFund.saved_amount || 0);
-      del.textContent = saved > 0
-        ? 'Tap again to return ' + formatMoney(saved, true) + ' to ' + formatMonthLabel(state.month)
-        : 'Tap again to confirm delete';
+      del.textContent = fundDeleteConfirmLabel(state.editingFund);
       del.classList.add('is-confirm');
       return;
     }
     del.disabled = true;
     try {
-      await api('fund.delete', { id: state.editingFund.id, month: state.month });
+      const res = await api('fund.delete', { id: state.editingFund.id, month: state.month });
       $('sheet-fund').close();
-      showToast('Deleted ' + state.editingFund.name + ' · returned to ' + formatMonthLabel(state.month));
+      const returned = Number((res && res.returned) || 0);
+      const historical = Number((res && res.historical) || 0);
+      let toast = 'Deleted ' + state.editingFund.name;
+      if (returned > 0) toast += ' · returned ' + formatMoney(returned, true) + ' to ' + formatMonthLabel(state.month);
+      if (historical > 0) toast += ' · ' + formatMoney(historical, true) + ' already saved stays out of this month';
+      showToast(toast);
       await loadBudget();
     } catch (err) {
       showToast(err.message || 'Could not delete fund');
@@ -2102,7 +2270,7 @@
       await api('tx.update', { tx_id: tx.tx_id, excluded: next });
       $('sheet-tx').close();
       showToast(next ? 'Excluded from totals' : 'Restored to budget');
-      await loadBudget();
+      await reloadBudgetKeepingScroll();
     } catch (err) {
       showToast(err.message || 'Could not update transaction');
       btn.disabled = false;
@@ -2120,7 +2288,7 @@
 
   function updateSplitRemainder() {
     const tx = state.editingTx;
-    const total = tx ? Number(tx.amount || 0) : 0;
+    const total = tx ? Math.abs(Number(tx.amount || 0)) : 0;
     const part1 = parseMoneyInput($('split-amount').value);
     const el = $('split-remainder');
     if (!isFinite(part1) || part1 <= 0) {
@@ -2151,7 +2319,7 @@
     state.splitCat1 = buckets.some((b) => b.category === tx.category) ? tx.category : (buckets[0] && buckets[0].category) || '';
     const other = buckets.find((b) => b.category !== state.splitCat1);
     state.splitCat2 = other ? other.category : state.splitCat1;
-    const half = Math.floor(Number(tx.amount || 0) * 100 / 2) / 100;
+    const half = Math.floor(Math.abs(Number(tx.amount || 0)) * 100 / 2) / 100;
     $('split-amount').value = half > 0 ? half.toFixed(2) : '';
     $('split-error').hidden = true;
     renderSplitPills();
@@ -2163,7 +2331,7 @@
     const tx = state.editingTx;
     if (!tx) return;
     const errEl = $('split-error');
-    const total = round2(tx.amount);
+    const total = round2(Math.abs(tx.amount));
     const part1 = round2(parseMoneyInput($('split-amount').value));
     if (!isFinite(part1) || part1 <= 0 || part1 >= total) {
       errEl.textContent = 'Part 1 must be more than $0 and less than ' + formatMoney(total, true) + '.';
@@ -2187,7 +2355,7 @@
       });
       $('sheet-tx').close();
       showToast('Split into ' + formatMoney(part1, true) + ' ' + state.splitCat1 + ' + ' + formatMoney(round2(total - part1), true) + ' ' + state.splitCat2);
-      await loadBudget();
+      await reloadBudgetKeepingScroll();
     } catch (err) {
       errEl.textContent = err.message || 'Could not split transaction.';
       errEl.hidden = false;
@@ -2358,6 +2526,14 @@
       list.appendChild(unassigned);
       wrap.appendChild(list);
 
+      const belowWarn = belowMinimumWarning(account);
+      if (belowWarn) {
+        const warn = document.createElement('p');
+        warn.className = 'inline-alert';
+        warn.setAttribute('role', 'alert');
+        warn.textContent = belowWarn;
+        wrap.appendChild(warn);
+      }
       if (account.over_allocated) {
         const warn = document.createElement('p');
         warn.className = 'inline-alert';
@@ -2451,7 +2627,20 @@
     line.lastChild.textContent = unassigned === null ? '—' : formatMoney(unassigned);
     bar.appendChild(line);
     const warn = $('setup-over-warning');
-    if (available !== null && allocated - available > 0.001) {
+    const fakeAccount = Object.assign({}, account, {
+      minimum_balance: minimum,
+      allocated: allocated,
+      available_for_funds: available,
+      below_minimum: !account.balance_missing && (
+        Number(account.balance) - minimum < -0.001
+        || Number(account.balance) - allocated - minimum < -0.001
+      )
+    });
+    const belowWarn = belowMinimumWarning(fakeAccount, allocated);
+    if (belowWarn) {
+      warn.hidden = false;
+      warn.textContent = belowWarn;
+    } else if (available !== null && allocated - available > 0.001) {
       warn.hidden = false;
       warn.textContent = 'Allocations exceed the ' + formatMoney(available) + ' above the minimum by ' + formatMoney(allocated - available) + '.';
     } else {
@@ -2623,7 +2812,7 @@
       state.filterNeedsReview = false;
       state.filterExcluded = false;
       showToast('Refund counted in ' + state.refundCategory);
-      await loadBudget();
+      await reloadBudgetKeepingScroll();
     } catch (err) {
       showToast(err.message || 'Could not mark this refund');
     } finally {
@@ -3017,6 +3206,19 @@
     $('btn-save-tx').addEventListener('click', saveTxSheet);
     $('tx-remember').addEventListener('change', (e) => setRemember(e.target.checked));
     $('tx-merchant-pattern').addEventListener('input', updateRememberPreview);
+    $('tx-edit-amount').addEventListener('input', updateTxSaveButton);
+    $('tx-edit-date').addEventListener('input', updateTxSaveButton);
+    $('tx-edit-note').addEventListener('input', updateTxSaveButton);
+    document.querySelectorAll('#tx-type-toggle [data-tx-type]').forEach((btn) => {
+      btn.addEventListener('click', () => setTxEditType(btn.dataset.txType));
+    });
+    ['input', 'change', 'blur'].forEach((evt) => {
+      $('fund-saved').addEventListener(evt, () => renderFundAlreadyInSavings(!state.editingFund));
+    });
+    $('fund-already-saved').addEventListener('change', () => {
+      state.fundAlreadyInSavingsTouched = true;
+      renderFundAlreadyInSavings(!state.editingFund);
+    });
     $('btn-open-savings').addEventListener('click', showSavingsView);
     $('btn-savings-back').addEventListener('click', showMonthView);
     $('btn-setup-back').addEventListener('click', showSavingsView);
