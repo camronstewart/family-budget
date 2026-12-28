@@ -347,6 +347,39 @@ function pendingAmountForFund_(ss, fundId) {
   return total;
 }
 
+function releasePendingFundAmount_(ss, fundId, amount, preferredMonth) {
+  var remaining = roundCents_(amount);
+  if (!(remaining > 0) || !fundId) return 0;
+  var pending = [];
+  var moves = readFundMovesV2_(ss);
+  for (var i = 0; i < moves.length; i++) {
+    var mv = moves[i];
+    if (mv.fund_id !== fundId) continue;
+    if (mv.status !== 'pending') continue;
+    if (!(mv.amount > 0)) continue;
+    pending.push(mv);
+  }
+  pending.sort(function(a, b) {
+    var aPref = preferredMonth && a.month === preferredMonth ? 0 : 1;
+    var bPref = preferredMonth && b.month === preferredMonth ? 0 : 1;
+    if (aPref !== bPref) return aPref - bPref;
+    return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+  });
+  var released = 0;
+  for (var p = 0; p < pending.length && remaining > 0.001; p++) {
+    var take = roundCents_(Math.min(pending[p].amount, remaining));
+    pending[p].amount = roundCents_(pending[p].amount - take);
+    if (!(pending[p].amount > 0)) {
+      pending[p].amount = 0;
+      pending[p].status = 'cancelled';
+    }
+    writeFundMoveRow_(ss, pending[p]);
+    remaining = roundCents_(remaining - take);
+    released = roundCents_(released + take);
+  }
+  return released;
+}
+
 function markMovePosted_(ss, move, txId, pairTxId) {
   move.status = 'posted';
   move.tx_id = txId || move.tx_id;
@@ -719,6 +752,9 @@ function accountSnapshot_(ss, accountId, funds, balances, minimums) {
   var settledAllocated = roundCents_(allocated - pendingTotal);
   var unassigned = available === null ? null : roundCents_(available - settledAllocated);
   var over = available !== null && settledAllocated - available > 0.001;
+  var belowMinimum = !balanceMissing && roundCents_(balance - minimum) < -0.001;
+  var postAllocation = balanceMissing ? null : roundCents_(balance - settledAllocated);
+  var postAllocationBelowMinimum = postAllocation !== null && roundCents_(postAllocation - minimum) < -0.001;
   return {
     account_id: accountId,
     name: catalog.name,
@@ -733,6 +769,10 @@ function accountSnapshot_(ss, accountId, funds, balances, minimums) {
     unassigned: unassigned,
     over_allocated: over,
     over_amount: over ? roundCents_(settledAllocated - available) : 0,
+    below_minimum: belowMinimum || postAllocationBelowMinimum,
+    below_minimum_amount: belowMinimum
+      ? roundCents_(minimum - balance)
+      : (postAllocationBelowMinimum ? roundCents_(minimum - postAllocation) : 0),
     pending_total: pendingTotal,
     funds: linked
   };

@@ -19,6 +19,7 @@
 
 ## 4. Recategorize, Delete, or Adjust Monthly Targets
 - **Recategorize / Delete:** Tap any transaction in the list, then tap a new category pill (instant) or tap **Delete transaction** twice to confirm.
+- **Edit a transaction:** In the same sheet you can change the amount, date, merchant or note, and switch Income ↔ Expense, then tap **Save changes**. One-tap categorizing still works when you have not started editing those fields.
 - **Remember this merchant:** In the same sheet, turn on **Remember this merchant**, adjust the keyword if needed, pick the category, and tap **Save**. Future CSV imports will file that merchant in the chosen category automatically.
 - **Edit Planned Amount:** Tap the planned dollar button on a category row, enter the new amount, choose **This month only** or **All future months**, and tap **Save target**.
 - **All / Planned / Spent / Remaining:** Use the toggle under the month to change the month summary, savings row, and every category together.
@@ -32,8 +33,8 @@
 - The **Sinking Funds** section sits below Categories and shows total saved vs. goals. Each fund can have a monthly target. The total of those targets appears as **Sinking funds planned** inside **Income & left to assign**. Monthly targets are reminders; only actual deposits change Available to spend.
 - Tap **+** to deposit. The sheet says the money comes from the month you are viewing and shows Available to spend before and after. You cannot deposit more than that month has available.
 - Tap **−** to spend money already in the fund, or switch to **Return to budget** to put money back into the selected month.
-- Tap a fund's name to edit it. Raising **Saved so far** takes money from the selected month; lowering it returns money to that month. Deleting a fund returns its saved amount to the selected month (tap twice to confirm).
-- Tap **+ Add** to create a new fund. Any starting saved amount comes from the selected month.
+- Tap a fund's name to edit it. Raising **Saved so far** takes money from the selected month; lowering it returns money to that month. Deleting a fund returns only this month's deposits to the selected month. Money saved in earlier months is not added to this month's Available to spend (tap twice to confirm).
+- Tap **+ Add** to create a new fund. Turn on **Already in savings** when the opening balance is already in the bank. That amount counts toward the fund and does not come out of this month. Leave it off to treat the opening balance as a new deposit from the selected month.
 - Tap **Savings accounts** to see each linked account's balance, minimum kept aside, fund allocations, and unassigned money. Tap **Adjust** to change the minimum or allocations. Assigning money already in savings does not change this month's Available to spend.
 - Fold Reserve is a manual account. It is labeled **Manual**. Tap **Edit Fold Reserve balance** to enter the balance you see in Fold and the minimum to keep aside. Bank-synced accounts stay read-only.
 - Link a fund to M1 High-Yield Savings, Schwab Family Saving, Navy Federal savings, or Fold Reserve from the fund editor. A deposit to a linked fund comes from the month you are viewing and stays pending until the bank transfer appears, or until you tap **Transferred** on a Fold Reserve fund.
@@ -60,7 +61,7 @@
 
 ## 9. Exclude / Reimbursed & Split
 - Tap a transaction, then **Exclude / Reimbursed** to drop it from totals without deleting it (for reimbursed or work expenses). It stays in the list, dimmed with an **Excluded** pill; tap it again and choose **Restore to budget** to undo.
-- Tap **Split across 2 categories**, enter the Part 1 amount (Part 2 fills in automatically), pick both categories, and tap **Split Transaction**. Re-importing the same CSV will not duplicate a split transaction.
+- Tap **Split across 2 categories**, enter the Part 1 amount (Part 2 fills in automatically), pick both categories, and tap **Split Transaction**. Splitting a refund keeps both parts as refunds, so spending stays reduced. Re-importing the same CSV will not duplicate a split transaction.
 
 ## 10. Month-End Surplus Sweep
 - When the month shown still has Available to spend, tap **Sweep $X to Sinking Funds**.

@@ -280,7 +280,32 @@
         <button id="btn-mark-refund" type="button" class="action-btn action-primary full-width">Mark as refund</button>
       </div>
 
-      <div class="field">
+      <div id="tx-edit-fields" class="tx-edit-fields">
+        <div class="segmented" id="tx-type-toggle" role="radiogroup" aria-label="Income or expense">
+          <button type="button" class="seg-btn is-active" id="tx-type-expense" data-tx-type="expense" role="radio" aria-checked="true">Expense</button>
+          <button type="button" class="seg-btn" id="tx-type-income" data-tx-type="income" role="radio" aria-checked="false">Income</button>
+        </div>
+        <div class="field-row">
+          <div class="field field-grow">
+            <label for="tx-edit-amount" class="field-label">Amount</label>
+            <div class="amount-input-wrap">
+              <span class="amount-prefix" aria-hidden="true">$</span>
+              <input id="tx-edit-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" class="amount-input tabular" />
+            </div>
+          </div>
+          <div class="field field-date">
+            <label for="tx-edit-date" class="field-label">Date</label>
+            <input id="tx-edit-date" type="date" class="text-input tabular" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="tx-edit-note" class="field-label">Merchant or note</label>
+          <input id="tx-edit-note" type="text" maxlength="100" class="text-input" autocomplete="off" />
+        </div>
+        <p id="tx-edit-error" class="inline-error" role="alert" hidden></p>
+      </div>
+
+      <div class="field" id="tx-category-field">
         <span class="field-label">Tap a category to move</span>
         <div id="tx-category-pills" class="pill-grid"></div>
       </div>
@@ -341,7 +366,7 @@
       </div>
 
       <div class="sheet-footer sheet-footer-stack">
-        <button id="btn-save-tx" type="button" class="action-btn action-primary full-width" hidden>Save</button>
+        <button id="btn-save-tx" type="button" class="action-btn action-primary full-width" hidden>Save changes</button>
         <button id="btn-delete-tx" type="button" class="action-btn action-danger full-width">Delete transaction</button>
       </div>
     </div>
@@ -449,6 +474,14 @@
           <label for="fund-saved" class="field-label">Saved so far</label>
           <input id="fund-saved" type="text" inputmode="decimal" class="text-input tabular" placeholder="0" autocomplete="off" />
         </div>
+      </div>
+      <div id="fund-already-box" class="remember-box" hidden>
+        <label class="remember-toggle" for="fund-already-saved">
+          <input id="fund-already-saved" type="checkbox" />
+          <span class="remember-switch" aria-hidden="true"></span>
+          <span class="remember-text">Already in savings</span>
+        </label>
+        <p id="fund-already-help" class="assign-help">This opening balance is already saved. It counts toward the fund and linked savings account, and it does not come out of this month or create a pending transfer.</p>
       </div>
       <p id="fund-saved-help" class="assign-help">Saved so far comes from the month you are viewing. Raising it uses that month's available money. Lowering it returns money to that month.</p>
       <div class="field-row">

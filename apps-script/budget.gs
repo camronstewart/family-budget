@@ -290,7 +290,14 @@ function handleTxUpdate_(ss, req) {
   var requestedFundId = req.fund_id !== undefined ? String(req.fund_id || '').trim() : null;
   var existingLink = findFundTxLink_(readFundTxLinks_(ss), txId);
   var category = req.category !== undefined ? String(req.category).trim() : String(found.category);
-  if (String(req.type || '').trim().toLowerCase() === 'income') category = INCOME_CATEGORY_NAME_;
+  var requestedType = String(req.type || '').trim().toLowerCase();
+  if (requestedType === 'income') category = INCOME_CATEGORY_NAME_;
+  if (requestedType === 'expense' && isIncomeCategory_(category)) {
+    category = req.category !== undefined ? String(req.category).trim() : '';
+    if (!category || isIncomeCategory_(category) || category.toLowerCase() === 'excluded') {
+      throw makeError_('VALIDATION', 'Choose a spending category for this expense');
+    }
+  }
   if (isIncomeCategory_(category)) category = INCOME_CATEGORY_NAME_;
   if (!category && !requestedFundId) throw makeError_('VALIDATION', 'Category cannot be empty');
 
@@ -729,6 +736,7 @@ function handleFundSave_(ss, req) {
   if (name.length > 60) name = name.slice(0, 60);
 
   var previousSaved = existing ? existing.saved_amount : 0;
+  var alreadyInSavings = !existing && (isTruthy_(req.already_in_savings) || isTruthy_(req.from_savings));
   var fund = {
     id: existing ? existing.id : 'sf-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8),
     name: name,
@@ -743,16 +751,27 @@ function handleFundSave_(ss, req) {
   if (!fund.icon) fund.icon = 'piggy';
 
   var delta = roundCents_(fund.saved_amount - previousSaved);
-  if (delta > 0) assertMonthCanFund_(ss, month, delta);
+  if (delta > 0 && !alreadyInSavings) assertMonthCanFund_(ss, month, delta);
 
   if (existing) {
     writeFundRow_(sheet, existing._row, fund);
   } else {
     writeFundRow_(sheet, sheet.getLastRow() + 1, fund);
   }
-  if (delta !== 0) appendFundMove_(ss, month, fund.id, delta, existing ? 'save' : 'create');
+  if (delta < 0) {
+    recordFundSavedDecrease_(ss, month, fund, roundCents_(-delta), existing ? 'save' : 'create');
+  } else if (delta !== 0 && !alreadyInSavings) {
+    appendFundMove_(ss, month, fund.id, delta, existing ? 'save' : 'create');
+  }
   fund.pct = fund.goal_amount > 0 ? Math.min(100, Math.round((fund.saved_amount / fund.goal_amount) * 1000) / 10) : 0;
-  return { saved: true, created: !existing, fund: fund, sinking_funds: readSinkingFunds_(ss).map(publicFund_), month: month };
+  return {
+    saved: true,
+    created: !existing,
+    already_in_savings: alreadyInSavings && fund.saved_amount > 0,
+    fund: fund,
+    sinking_funds: readSinkingFunds_(ss).map(publicFund_),
+    month: month
+  };
 }
 
 function resolveFundAdjustKind_(req, delta) {
@@ -797,7 +816,7 @@ function handleFundAdjust_(ss, req) {
       throw makeError_('VALIDATION', fund.name + ' has only ' + formatMoneyPlain_(fund.saved_amount) + ' saved.');
     }
     fund.saved_amount = roundCents_(fund.saved_amount - amount);
-    appendFundMove_(ss, month, fund.id, -amount, 'return');
+    recordFundSavedDecrease_(ss, month, fund, amount, 'return');
   } else {
     if (amount - fund.saved_amount > 0.001) {
       throw makeError_('VALIDATION', fund.name + ' has only ' + formatMoneyPlain_(fund.saved_amount) + ' saved.');
@@ -825,10 +844,46 @@ function handleFundDelete_(ss, req) {
   var sheet = getSinkingSheet_(ss, false);
   var fund = sheet ? findFund_(readSinkingFunds_(ss), id) : null;
   if (!fund) throw makeError_('NOT_FOUND', 'Sinking fund not found: ' + id);
-  var returned = roundCents_(fund.saved_amount);
-  if (returned > 0) appendFundMove_(ss, month, fund.id, -returned, 'delete');
+  var saved = roundCents_(fund.saved_amount);
+  var monthNet = roundCents_(Math.max(0, fundMonthBudgetNet_(ss, fund.id, month)));
+  var returned = roundCents_(Math.min(saved, monthNet));
+  var historical = roundCents_(Math.max(0, saved - returned));
+  if (fund.account_id) releasePendingFundAmount_(ss, fund.id, saved, month);
+  var monthNetAfterPending = roundCents_(Math.max(0, fundMonthBudgetNet_(ss, fund.id, month)));
+  var returnedAfterPending = roundCents_(Math.min(saved, monthNetAfterPending));
+  if (returnedAfterPending > 0) appendFundMove_(ss, month, fund.id, -returnedAfterPending, 'delete');
   sheet.deleteRow(fund._row);
-  return { deleted: true, id: id, returned: returned, month: month, sinking_funds: readSinkingFunds_(ss).map(publicFund_) };
+  return {
+    deleted: true,
+    id: id,
+    returned: returned,
+    historical: historical,
+    month: month,
+    sinking_funds: readSinkingFunds_(ss).map(publicFund_)
+  };
+}
+
+function fundMonthBudgetNet_(ss, fundId, month) {
+  var moves = readFundMoves_(ss);
+  var total = 0;
+  for (var i = 0; i < moves.length; i++) {
+    if (moves[i].fund_id !== fundId || moves[i].month !== month) continue;
+    if (moves[i].kind === 'assign') continue;
+    total = roundCents_(total + moves[i].amount);
+  }
+  return total;
+}
+
+function recordFundSavedDecrease_(ss, month, fund, amount, kind) {
+  var remaining = roundCents_(amount);
+  if (!(remaining > 0)) return 0;
+  var released = 0;
+  if (fund && fund.account_id) {
+    released = releasePendingFundAmount_(ss, fund.id, remaining, month);
+    remaining = roundCents_(remaining - released);
+  }
+  if (remaining > 0) appendFundMove_(ss, month, fund.id, -remaining, kind);
+  return released;
 }
 
 // ── FundMoves ledger: month budget <-> sinking funds ───────────────────────
@@ -1025,14 +1080,23 @@ function handleTxSplit_(ss, req) {
   if (isIncomeCategory_(found.category)) throw makeError_('VALIDATION', 'Income rows cannot be split');
 
   var original = roundCents_(found.amount);
+  var isRefund = !isExcludedCell_(found.excluded) && isRefundReason_(found.exclude_reason);
+  var sign = original < 0 ? -1 : 1;
+  var absOriginal = roundCents_(Math.abs(original));
+  if (!(absOriginal > 0)) throw makeError_('VALIDATION', 'Only a non-zero transaction can be split');
   var rawPart1 = typeof req.part1_amount === 'number' ? req.part1_amount : parseAmount_(String(req.part1_amount === undefined || req.part1_amount === null ? '' : req.part1_amount));
   if (!isFinite(rawPart1)) throw makeError_('VALIDATION', 'part1_amount must be a number');
-  var part1 = roundCents_(rawPart1);
-  if (!(part1 > 0) || !(part1 < original)) {
+  var part1Abs = roundCents_(Math.abs(rawPart1));
+  if (!(part1Abs > 0) || !(part1Abs < absOriginal)) {
     throw makeError_('VALIDATION', 'part1_amount must be greater than 0 and less than the original amount');
   }
-  var part2 = roundCents_(original - part1);
-  if (Math.round(part1 * 100) + Math.round(part2 * 100) !== Math.round(original * 100) || !(part2 > 0)) {
+  var part2Abs = roundCents_(absOriginal - part1Abs);
+  var part1 = roundCents_(sign * part1Abs);
+  var part2 = roundCents_(sign * part2Abs);
+  if (Math.round(part1Abs * 100) + Math.round(part2Abs * 100) !== Math.round(absOriginal * 100) || !(part2Abs > 0)) {
+    throw makeError_('VALIDATION', 'Split amounts must add up to the original amount');
+  }
+  if (Math.round((part1 + part2) * 100) !== Math.round(original * 100)) {
     throw makeError_('VALIDATION', 'Split amounts must add up to the original amount');
   }
 
@@ -1060,15 +1124,17 @@ function handleTxSplit_(ss, req) {
   var desc2 = req.part2_note !== undefined && String(req.part2_note).trim() ? String(req.part2_note).trim() : desc;
   var txId2 = 'tx_' + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
 
+  var excludeReason = isRefund ? REFUND_REASON_ : '';
+  var splitType = isRefund ? 'refund' : 'expense';
   writeTransactionRow_(sheet, found._row, [
-    txId, date, month, desc1, part1, cat1, source, part1Key, false, '', String(found.created_at || now), now
+    txId, date, month, desc1, part1, cat1, source, part1Key, false, excludeReason, String(found.created_at || now), now
   ]);
   writeTransactionRow_(sheet, sheet.getLastRow() + 1, [
-    txId2, date, month, desc2, part2, cat2, source, part2Key, false, '', now, now
+    txId2, date, month, desc2, part2, cat2, source, part2Key, false, excludeReason, now, now
   ]);
 
-  var part1Obj = { tx_id: txId, date: date, month: month, description: desc1, amount: part1, category: cat1, source: source, excluded: false, type: 'expense', is_split: true };
-  var part2Obj = { tx_id: txId2, date: date, month: month, description: desc2, amount: part2, category: cat2, source: source, excluded: false, type: 'expense', is_split: true };
+  var part1Obj = { tx_id: txId, date: date, month: month, description: desc1, amount: part1, category: cat1, source: source, excluded: false, exclude_reason: excludeReason, type: splitType, is_split: true };
+  var part2Obj = { tx_id: txId2, date: date, month: month, description: desc2, amount: part2, category: cat2, source: source, excluded: false, exclude_reason: excludeReason, type: splitType, is_split: true };
   return {
     split: true,
     original_amount: original,
@@ -1182,7 +1248,14 @@ function handleSurplusSweep_(ss, req) {
     fund.saved_amount = roundCents_(Math.max(0, fund.saved_amount) + merged[w].amount);
     fund.updated_at = now;
     writeFundRow_(sheet, fund._row, fund);
-    appendFundMove_(ss, month, fund.id, merged[w].amount, 'sweep');
+    if (fund.account_id) {
+      appendFundMoveV2_(ss, month, fund.id, merged[w].amount, 'sweep', {
+        status: 'pending',
+        account_id: fund.account_id
+      });
+    } else {
+      appendFundMove_(ss, month, fund.id, merged[w].amount, 'sweep');
+    }
   }
 
   var sweeps = readSweeps_(ss);
