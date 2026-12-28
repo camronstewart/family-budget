@@ -398,11 +398,11 @@ test('Fold Reserve deposit stays pending until Transferred and can update the ba
   await page.click('#btn-save-fund-adjust');
   const car = page.locator('.fund-item', { hasText: 'Car repair' });
   await expect(car).toContainText('Pending transfer');
-  await expect(car.getByRole('button', { name: /Transferred/ })).toBeVisible();
+  await expect(car.getByRole('button', { name: /Transferred:/ })).toBeVisible();
   await expect(car.locator('#fold-add-balance-month-fund_demo')).toBeChecked();
-  await car.getByRole('button', { name: /Transferred/ }).click();
+  await car.getByRole('button', { name: /Transferred:/ }).click();
   await expect(car).not.toContainText('Pending transfer');
-  await expect(car.getByRole('button', { name: /Transferred/ })).toHaveCount(0);
+  await expect(car.getByRole('button', { name: /Transferred:/ })).toHaveCount(0);
   await page.click('#btn-open-savings');
   await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$850');
   await page.reload();
@@ -423,7 +423,7 @@ test('Fold Reserve flows stay usable at 320px width', async ({ page, request }) 
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await page.fill('#fund-adjust-amount', '50');
   await page.click('#btn-save-fund-adjust');
-  const transferred = page.locator('.fund-item', { hasText: 'Car repair' }).getByRole('button', { name: /Transferred/ });
+  const transferred = page.locator('.fund-item', { hasText: 'Car repair' }).getByRole('button', { name: /Transferred:/ });
   await expect(transferred).toBeVisible();
   const box = await transferred.boundingBox();
   expect(box.height).toBeGreaterThanOrEqual(44);

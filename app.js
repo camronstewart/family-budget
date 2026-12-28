@@ -1251,7 +1251,7 @@
     btn.type = 'button';
     btn.className = 'action-btn action-primary fund-transferred-btn';
     btn.textContent = 'Transferred';
-    btn.setAttribute('aria-label', 'Mark ' + formatMoney(pending, true) + ' transferred to Fold Reserve for ' + fund.name);
+    btn.setAttribute('aria-label', 'Transferred: mark ' + formatMoney(pending, true) + ' moved to Fold Reserve for ' + fund.name);
     btn.addEventListener('click', () => completeManualTransfer(fund, box.checked, btn));
     panel.appendChild(btn);
     return panel;
