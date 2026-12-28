@@ -497,8 +497,31 @@ button { user-select: none; cursor: pointer; }
 .text-btn:active { background: var(--surface-muted); }
 .empty-compact { padding: 16px; }
 
-.fund-row { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--border); }
-.fund-row:last-child { border-bottom: none; }
+.fund-item { border-bottom: 1px solid var(--border); }
+.fund-item:last-child { border-bottom: none; }
+.fund-row { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 14px; }
+.fund-pending-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 12px;
+}
+.fund-pending-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 13px;
+  font-weight: 700;
+  width: fit-content;
+}
+.fund-transferred-btn {
+  min-height: 44px;
+  width: 100%;
+}
 .fund-main-btn {
   flex: 1;
   min-width: 0;
@@ -858,6 +881,28 @@ button { user-select: none; cursor: pointer; }
 .fund-dest-name { font-weight: 700; }
 .fund-account-sub { font-size: 12px; color: var(--ink-muted); }
 .missing-balance { color: var(--warn); font-weight: 650; }
+.manual-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #e7e5e4;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.savings-edit-balance {
+  margin: 4px 0 8px;
+}
+.savings-pending-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 16px;
+}
 
 /* ── Planned vs spent toggle ────────────────────────────────────────────── */
 .view-toggle {

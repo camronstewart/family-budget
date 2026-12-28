@@ -2,26 +2,31 @@
  * Family Budget — savings-account linking for sinking funds.
  *
  * Allowed accounts (no other M1 accounts):
- *   m1_hysa        M1 High-Yield Savings
- *   schwab_family  Schwab Family Saving
- *   navy_federal   Navy Federal savings
+ *   m1_hysa        M1 High-Yield Savings     Plaid-synced
+ *   schwab_family  Schwab Family Saving      Plaid-synced
+ *   navy_federal   Navy Federal savings      Plaid-synced
+ *   fold_reserve   Fold Reserve              manual (household edits the balance)
  *
  * Tabs created on first use (never delete existing tabs):
- *   SavingsBalances  — daily Plaid sync writes actual balances here. The app
- *                      only reads this tab. Missing or blank balances stay missing.
+ *   SavingsBalances  — daily Plaid sync writes Plaid account balances here.
+ *                      Fold Reserve is written only by the app. Missing or
+ *                      blank balances stay missing. Daily sync upserts Plaid
+ *                      rows only, so a Fold Reserve row is left untouched.
  *   SavingsAccounts  — per-account minimum balance kept aside by the household.
  *   FundTxLinks      — user categorization of a transaction as a sinking-fund
  *                      transfer. Daily sync must not overwrite this tab.
  *
  * Assigning money already in savings changes fund saved_amount only.
  * Monthly deposits and categorized bank transfers deduct the source month
- * and stay pending until a matching bank transaction is linked.
+ * and stay pending until a matching bank transaction is linked, or until
+ * the household taps Transferred on a Fold Reserve fund.
  */
 
 var SAVINGS_ACCOUNT_CATALOG_ = [
-  { account_id: 'm1_hysa', name: 'M1 High-Yield Savings' },
-  { account_id: 'schwab_family', name: 'Schwab Family Saving' },
-  { account_id: 'navy_federal', name: 'Navy Federal savings' }
+  { account_id: 'm1_hysa', name: 'M1 High-Yield Savings', is_manual: false, source: 'plaid' },
+  { account_id: 'schwab_family', name: 'Schwab Family Saving', is_manual: false, source: 'plaid' },
+  { account_id: 'navy_federal', name: 'Navy Federal savings', is_manual: false, source: 'plaid' },
+  { account_id: 'fold_reserve', name: 'Fold Reserve', is_manual: true, source: 'manual' }
 ];
 
 var SAVINGS_BALANCE_HEADERS_ = ['account_id', 'account_name', 'balance', 'last_updated'];
@@ -41,11 +46,16 @@ function savingsAccountById_(id) {
   return null;
 }
 
+function isManualSavingsAccount_(id) {
+  var catalog = savingsAccountById_(id);
+  return !!(catalog && catalog.is_manual);
+}
+
 function normalizeAccountId_(val) {
   var id = String(val || '').trim();
   if (!id) return '';
   if (!savingsAccountById_(id)) {
-    throw makeError_('VALIDATION', 'Savings account must be M1 High-Yield Savings, Schwab Family Saving, or Navy Federal savings');
+    throw makeError_('VALIDATION', 'Savings account must be M1 High-Yield Savings, Schwab Family Saving, Navy Federal savings, or Fold Reserve');
   }
   return id;
 }
@@ -149,6 +159,25 @@ function writeSavingsMinimum_(ss, accountId, minimum) {
   var values = [accountId, catalog.name, roundCents_(minimum), now];
   if (existing) {
     sheet.getRange(existing._row, 1, 1, 4).setValues([values]);
+  } else {
+    sheet.appendRow(values);
+  }
+}
+
+function writeSavingsBalance_(ss, accountId, balance) {
+  var sheet = ensureSheetWithHeaders_(ss, 'SavingsBalances', SAVINGS_BALANCE_HEADERS_);
+  var catalog = savingsAccountById_(accountId);
+  var table = readTable_(sheet);
+  var rowIndex = 0;
+  for (var i = 0; i < table.rows.length; i++) {
+    if (String(table.rows[i].account_id || '').trim() === accountId) {
+      rowIndex = table.rows[i]._row;
+      break;
+    }
+  }
+  var values = [accountId, catalog.name, roundCents_(balance), nowIso_()];
+  if (rowIndex) {
+    sheet.getRange(rowIndex, 1, 1, 4).setValues([values]);
   } else {
     sheet.appendRow(values);
   }
@@ -658,6 +687,8 @@ function accountSnapshot_(ss, accountId, funds, balances, minimums) {
   return {
     account_id: accountId,
     name: catalog.name,
+    is_manual: !!catalog.is_manual,
+    source: catalog.source || (catalog.is_manual ? 'manual' : 'plaid'),
     balance: balance,
     balance_missing: balanceMissing,
     last_updated: bal.last_updated || '',
@@ -692,6 +723,7 @@ function attachSavingsToBudget_(ss, payload) {
     pub.account_id = f.account_id || '';
     var acct = savingsAccountById_(f.account_id);
     pub.account_name = acct ? acct.name : '';
+    pub.account_is_manual = !!(acct && acct.is_manual);
     pub.pending_amount = pendingAmountForFund_(ss, f.id);
     return pub;
   });
@@ -738,12 +770,105 @@ function attachSavingsToBudget_(ss, payload) {
 function handleSavingsAccountSave_(ss, req) {
   var accountId = normalizeAccountId_(req.account_id);
   if (!accountId) throw makeError_('VALIDATION', 'account_id is required');
+  if (req.balance !== undefined) {
+    throw makeError_('VALIDATION', 'Use savings.balance.save to edit a Fold Reserve balance. Bank-synced accounts cannot be edited here.');
+  }
   var minimum = parseNonNegative_(req.minimum_balance, 'minimum_balance');
   writeSavingsMinimum_(ss, accountId, minimum);
   return {
     saved: true,
     account: accountSnapshot_(ss, accountId, readSinkingFunds_(ss), readSavingsBalances_(ss), readSavingsMinimums_(ss)),
     savings_accounts: buildSavingsPayload_(ss)
+  };
+}
+
+function handleSavingsBalanceSave_(ss, req) {
+  var accountId = normalizeAccountId_(req.account_id);
+  if (!accountId) throw makeError_('VALIDATION', 'account_id is required');
+  var catalog = savingsAccountById_(accountId);
+  if (!catalog.is_manual) {
+    throw makeError_('VALIDATION', catalog.name + ' stays synced from the bank. Only Fold Reserve can have its balance edited here.');
+  }
+  if (req.balance === undefined || req.balance === null || req.balance === '') {
+    throw makeError_('VALIDATION', 'balance is required');
+  }
+  var balance = parseNonNegative_(req.balance, 'balance');
+  writeSavingsBalance_(ss, accountId, balance);
+  if (req.minimum_balance !== undefined) {
+    writeSavingsMinimum_(ss, accountId, parseNonNegative_(req.minimum_balance, 'minimum_balance'));
+  }
+  return {
+    saved: true,
+    account: accountSnapshot_(ss, accountId, readSinkingFunds_(ss), readSavingsBalances_(ss), readSavingsMinimums_(ss)),
+    savings_accounts: buildSavingsPayload_(ss)
+  };
+}
+
+function pendingMovesForFund_(ss, fundId) {
+  var moves = readFundMovesV2_(ss);
+  var out = [];
+  for (var i = 0; i < moves.length; i++) {
+    var mv = moves[i];
+    if (mv.fund_id !== fundId) continue;
+    if (mv.status !== 'pending') continue;
+    if (!(mv.amount > 0)) continue;
+    out.push(mv);
+  }
+  return out;
+}
+
+function handleFundTransferComplete_(ss, req) {
+  var fundId = String(req.fund_id || req.id || '').trim();
+  if (!fundId) throw makeError_('VALIDATION', 'fund_id is required');
+  ensureSinkingAccountColumn_(ss);
+  var fund = findFund_(readSinkingFunds_(ss), fundId);
+  if (!fund) throw makeError_('NOT_FOUND', 'Sinking fund not found: ' + fundId);
+  if (!fund.account_id) {
+    throw makeError_('VALIDATION', 'This fund is not linked to a savings account');
+  }
+  if (!isManualSavingsAccount_(fund.account_id)) {
+    throw makeError_('VALIDATION', 'Bank-synced funds stay pending until the transfer appears. Tap Transferred only for Fold Reserve.');
+  }
+
+  var pending = pendingMovesForFund_(ss, fundId);
+  var moveId = String(req.move_id || '').trim();
+  if (moveId) {
+    pending = pending.filter(function(mv) { return mv.id === moveId; });
+  }
+  if (!pending.length) throw makeError_('NOT_FOUND', 'No pending Fold Reserve transfer for this fund');
+
+  var total = 0;
+  for (var i = 0; i < pending.length; i++) {
+    pending[i].status = 'completed';
+    writeFundMoveRow_(ss, pending[i]);
+    total = roundCents_(total + pending[i].amount);
+  }
+
+  var updateBalance = req.update_balance === true || req.update_balance === 'true' || req.update_balance === 1;
+  var catalog = savingsAccountById_(fund.account_id);
+  var balances = readSavingsBalances_(ss);
+  var current = balances[fund.account_id] || {};
+  var balanceMissing = current.balance === null || current.balance === undefined;
+  var nextBalance = null;
+  if (updateBalance) {
+    nextBalance = balanceMissing ? total : roundCents_(current.balance + total);
+    writeSavingsBalance_(ss, fund.account_id, nextBalance);
+  }
+
+  var snapshot = accountSnapshot_(ss, fund.account_id, readSinkingFunds_(ss), readSavingsBalances_(ss), readSavingsMinimums_(ss));
+  return {
+    completed: true,
+    fund_id: fundId,
+    amount: total,
+    status: 'completed',
+    update_balance: updateBalance,
+    balance_was_missing: balanceMissing,
+    balance: snapshot.balance,
+    account_name: catalog.name,
+    fund: publicFund_(fund),
+    sinking_funds: readSinkingFunds_(ss).map(publicFund_),
+    savings_accounts: buildSavingsPayload_(ss),
+    account: snapshot
   };
 }
 
