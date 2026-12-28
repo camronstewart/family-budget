@@ -29,7 +29,7 @@
 - Past months show **Month complete**; future months show **Month not started**.
 
 ## 6. Sinking Funds
-- The **Sinking Funds** section sits below Categories and shows total saved vs. goals.
+- The **Sinking Funds** section sits below Categories and shows total saved vs. goals. Each fund can have a monthly target. The total of those targets appears as **Sinking funds planned** inside **Income & left to assign**. Monthly targets are reminders; only actual deposits change Available to spend.
 - Tap **+** to deposit. The sheet says the money comes from the month you are viewing and shows Available to spend before and after. You cannot deposit more than that month has available.
 - Tap **−** to spend money already in the fund, or switch to **Return to budget** to put money back into the selected month.
 - Tap a fund's name to edit it. Raising **Saved so far** takes money from the selected month; lowering it returns money to that month. Deleting a fund returns its saved amount to the selected month (tap twice to confirm).
@@ -45,7 +45,7 @@
 
 ## 8. Income, budgeted amount, and balancing
 - The month card shows **Planned**, **Spent**, and **Remaining**. Savings is listed separately and follows the same toggle.
-- Open **Income & left to assign** to see budgeted income, received income, left to assign, Balance month, and **Available to spend**. Available to spend is this month's budgeted income, minus savings set aside, minus money already spent. When income goes up, this number goes up.
+- Open **Income & left to assign** to see budgeted income, received income, left to assign, Balance month, **Available to spend**, and **Sinking funds planned**. Available to spend is this month's budgeted income, minus savings set aside, minus money already spent. When income goes up, this number goes up. Sinking funds planned is the sum of each fund's monthly target. It is a reminder only and is not deducted from Available to spend or Left to assign.
 - By default the budget uses received income, so a new paycheck or a restored income row raises Available to spend.
 - Tap **Edit income** to set a custom amount for this month only. A custom amount stays until you tap **Use received income**. If received income later differs, the collapsed screen shows **Received income differs from budgeted income**, and the full notice stays inside **Income & left to assign**.
 - Tap **Balance month** to see and edit every category and savings amount for this month only. **Left to assign** is income minus those assignments. Category rows still show how much of each category is left.

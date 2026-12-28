@@ -975,6 +975,19 @@ button { user-select: none; cursor: pointer; }
 .inc-toggle.is-open .inc-chevron { transform: rotate(180deg); }
 .income-summary { margin: 0 -14px; padding: 12px 14px 4px; border-top: 1px solid var(--border); }
 .available-block { padding-top: 8px; border-top: 1px solid var(--border); }
+.funds-planned-block { padding-top: 8px; border-top: 1px solid var(--border); }
+.funds-planned-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.funds-planned-row .plan-label { min-width: 0; }
+.funds-planned-row .plan-value {
+  flex-shrink: 0;
+  font-size: 18px;
+  white-space: nowrap;
+}
 .pace-block { padding-top: 8px; }
 .pace-block .progress-track-lg { height: 8px; background: var(--surface-muted); }
 .summary-card .income-summary { padding-bottom: 12px; }
@@ -1091,5 +1104,7 @@ body[data-spend-view="remaining"] .other-spend-row .cat-line {
   .sav-row .val { font-size: 12.5px; }
   .inc-toggle { gap: 6px; }
   .inc-toggle-label { font-size: 13px; }
+  .funds-planned-row { gap: 8px; }
+  .funds-planned-row .plan-value { font-size: 16px; }
   .legend { font-size: 10.5px; gap: 6px; }
 }

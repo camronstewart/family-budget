@@ -9,7 +9,7 @@ On the first screen, in this order:
 1. **Which month** is selected.
 2. **Planned, spent, and remaining** for the month, with a toggle for All, Planned, Spent, or Remaining.
 3. **Category status** — each category uses the same toggle and turns green, yellow, or red from spent ÷ planned.
-4. **Income and balance** — inside Income & left to assign: budgeted amount, received amount, left to assign, Balance month, and Available to spend.
+4. **Income and balance** — inside Income & left to assign: budgeted amount, received amount, left to assign, Balance month, Available to spend, and the informational sinking funds planned total.
 5. **What to do next** — balance the month, review excluded rows, edit a planned amount, log, or sync.
 
 If a number needs a sentence to be trusted, put that sentence next to the number.
@@ -29,6 +29,7 @@ Use these labels and meanings everywhere:
 | Spent | Money already spent this month, including refunds as reductions. Spending that is not in a listed category stays in the month total. |
 | Remaining | Planned minus spent. A negative amount is shown as over. |
 | Available to spend | Budgeted income minus savings set aside minus money already spent. Category leftovers are not subtracted again. Sinking fund deposits from this month count as savings set aside. |
+| Sinking funds planned | Sum of each sinking fund's monthly target. Informational only. It does not reduce Available to spend or Left to assign, and it is not added to Planned spending or Planned savings. Only actual sinking fund deposits affect the budget. |
 | Left to spend | Do not use this as the main figure. Category rows still show each category's remaining amount. |
 
 Rules:
@@ -93,6 +94,7 @@ Balancing must be obvious:
 - Mismatch notice is visible without opening a sheet.
 - Left to assign / over-assigned / balanced is visible.
 - Savings assignment is visible and labeled as not part of Available to spend.
+- Sinking funds planned is visible as the sum of monthly targets, labeled as informational and not deducted.
 - A sinking fund deposit names the month the money comes from and shows Available to spend before and after.
 - Savings accounts show the synced balance, last-updated time, minimum kept aside, amount available for sinking funds, each fund allocation, and unassigned money. Missing balances say they are unavailable.
 - Assigning money already in savings does not change this month's Available to spend. A linked monthly deposit shows the pending transfer and Available to spend before and after.

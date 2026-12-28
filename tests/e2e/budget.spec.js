@@ -496,6 +496,127 @@ test('toggle switches all four planned spent remaining views', async ({ page }) 
   await expect(page.locator('#sav-val')).toHaveText('$0.00');
 });
 
+async function assertNoHorizontalOverflow(page) {
+  const overflow = await page.evaluate(() => {
+    const doc = document.documentElement;
+    return {
+      scrollWidth: doc.scrollWidth,
+      clientWidth: doc.clientWidth
+    };
+  });
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
+}
+
+async function budgetFigures(page) {
+  return {
+    planned: await page.locator('#sum-planned').textContent(),
+    savings: await page.locator('#sav-val').textContent(),
+    available: await page.locator('#hero-amount').textContent(),
+    leftToAssign: await page.locator('#assign-amount').textContent()
+  };
+}
+
+test('income section shows the total sinking funds monthly planned', async ({ page }) => {
+  await openApp(page);
+  await expect(page.locator('#income-plan')).toBeHidden();
+  await expandIncome(page);
+  await expect(page.locator('#funds-planned-label')).toHaveText('Sinking funds planned');
+  await expect(page.locator('#funds-planned-amount')).toHaveText('$100/mo');
+  await expect(page.locator('#funds-planned-help')).toContainText('Informational only');
+  await expect(page.locator('#funds-planned-help')).toContainText('Available to spend');
+  await expect(page.locator('#funds-planned-help')).toContainText('Left to assign');
+});
+
+test('adding, editing, and deleting a sinking fund updates the planned total', async ({ page }) => {
+  await openApp(page);
+  await expandIncome(page);
+  await expect(page.locator('#funds-planned-amount')).toHaveText('$100/mo');
+
+  await page.click('#btn-add-fund');
+  await page.fill('#fund-name', 'Sample holiday');
+  await page.fill('#fund-goal', '500');
+  await page.fill('#fund-saved', '0');
+  await page.fill('#fund-monthly', '44.72');
+  await page.click('#btn-save-fund');
+  await expect(page.locator('#sheet-fund')).toBeHidden();
+  await expect(page.locator('#funds-planned-amount')).toHaveText('$144.72/mo');
+
+  await page.getByRole('button', { name: 'Edit Sample holiday sinking fund' }).click();
+  await page.fill('#fund-monthly', '50');
+  await page.click('#btn-save-fund');
+  await expect(page.locator('#sheet-fund')).toBeHidden();
+  await expect(page.locator('#funds-planned-amount')).toHaveText('$150/mo');
+
+  await page.getByRole('button', { name: 'Edit Sample holiday sinking fund' }).click();
+  await page.click('#btn-delete-fund');
+  await page.click('#btn-delete-fund');
+  await expect(page.locator('#sheet-fund')).toBeHidden();
+  await expect(page.locator('#funds-planned-amount')).toHaveText('$100/mo');
+});
+
+test('changing a sinking fund monthly target does not change budget totals', async ({ page }) => {
+  await openApp(page);
+  await expandIncome(page);
+  const before = await budgetFigures(page);
+  await expect(page.locator('#funds-planned-amount')).toHaveText('$100/mo');
+
+  await page.getByRole('button', { name: 'Edit Car repair sinking fund' }).click();
+  await page.fill('#fund-monthly', '175.25');
+  await page.click('#btn-save-fund');
+  await expect(page.locator('#sheet-fund')).toBeHidden();
+  await expect(page.locator('#funds-planned-amount')).toHaveText('$175.25/mo');
+
+  const after = await budgetFigures(page);
+  expect(after).toEqual(before);
+  await expect(page.locator('#sum-planned')).toHaveText('$2,900.00');
+  await expect(page.locator('#sav-val')).toContainText('$0.00 planned');
+  await expect(page.locator('#hero-amount')).toHaveText('$4,089.48');
+  await expect(page.locator('#assign-amount')).toHaveText('$1,300');
+});
+
+async function assertFundsPlannedFits(page, width) {
+  await expect(page.locator('#btn-income-toggle')).toBeVisible();
+  await expect(page.locator('#income-toggle-status')).toBeVisible();
+  await expect(page.locator('#funds-planned-label')).toBeVisible();
+  await expect(page.locator('#funds-planned-amount')).toBeVisible();
+  await expect(page.locator('#funds-planned-help')).toBeVisible();
+  const amountBox = await page.locator('#funds-planned-amount').boundingBox();
+  const labelBox = await page.locator('#funds-planned-label').boundingBox();
+  expect(amountBox).toBeTruthy();
+  expect(labelBox).toBeTruthy();
+  expect(amountBox.x + amountBox.width).toBeLessThanOrEqual(width);
+  expect(labelBox.x).toBeGreaterThanOrEqual(0);
+  expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(amountBox.x + 1);
+  await assertNoHorizontalOverflow(page);
+}
+
+test('sinking funds planned stays readable at 390px and 320px', async ({ page, browser }) => {
+  await openApp(page);
+  await expandIncome(page);
+  await expect(page.locator('#funds-planned-amount')).toHaveText('$100/mo');
+  await assertFundsPlannedFits(page, 390);
+
+  const narrow = await browser.newContext({
+    baseURL: 'http://127.0.0.1:4173',
+    viewport: { width: 320, height: 568 },
+    isMobile: true,
+    hasTouch: true
+  });
+  const narrowPage = await narrow.newPage();
+  await narrowPage.request.post('/test/reset');
+  await openApp(narrowPage);
+  await expandIncome(narrowPage);
+  await expect(narrowPage.locator('#funds-planned-amount')).toHaveText('$100/mo');
+  await assertFundsPlannedFits(narrowPage, 320);
+
+  await narrowPage.getByRole('button', { name: 'Edit Car repair sinking fund' }).click();
+  await narrowPage.fill('#fund-monthly', '1234567.89');
+  await narrowPage.click('#btn-save-fund');
+  await expect(narrowPage.locator('#funds-planned-amount')).toHaveText('$1,234,567.89/mo');
+  await assertFundsPlannedFits(narrowPage, 320);
+  await narrow.close();
+});
+
 test('planned amount can be edited from the planned view and income stays reachable', async ({ page }) => {
   await openApp(page);
   await page.click('#spend-view-toggle [data-spend-view="planned"]');

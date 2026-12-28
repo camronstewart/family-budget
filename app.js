@@ -1629,6 +1629,9 @@
       toggleStatus.className = '';
     }
 
+    const fundsPlanned = viewApi().sinkingFundsPlanned((state.data && state.data.sinking_funds) || []);
+    $('funds-planned-amount').textContent = formatMoney(fundsPlanned) + '/mo';
+
     $('income-plan').hidden = !state.incomeExpanded;
     $('btn-income-toggle').setAttribute('aria-expanded', state.incomeExpanded ? 'true' : 'false');
     $('btn-income-toggle').classList.toggle('is-open', state.incomeExpanded);
