@@ -19,7 +19,9 @@
  * Assigning money already in savings changes fund saved_amount only.
  * Monthly deposits and categorized bank transfers deduct the source month
  * and stay pending until a matching bank transaction is linked, or until
- * the household taps Transferred on a Fold Reserve fund.
+ * the household taps Transferred on a Fold Reserve fund. An unlinked
+ * completed Fold Reserve deposit can still match a later transfer so the
+ * month and fund are not counted twice.
  */
 
 var SAVINGS_ACCOUNT_CATALOG_ = [
@@ -363,6 +365,17 @@ function sameAmount_(a, b) {
   return Math.round(roundCents_(a) * 100) === Math.round(roundCents_(b) * 100);
 }
 
+function isUnlinkedCompletedManualMove_(mv) {
+  if (!mv || mv.status !== 'completed') return false;
+  if (String(mv.tx_id || '').trim()) return false;
+  if (!(mv.amount > 0)) return false;
+  return isManualSavingsAccount_(mv.account_id);
+}
+
+function isMoveMatchCandidate_(candidate) {
+  return !!(candidate && (candidate.kind === 'pending' || candidate.kind === 'completed'));
+}
+
 function listMatchCandidates_(ss, txRow, fundId) {
   var amount = roundCents_(txRow.amount);
   var direction = txDirectionFromKey_(txRow.dedupe_key);
@@ -370,14 +383,25 @@ function listMatchCandidates_(ss, txRow, fundId) {
   var moves = readFundMovesV2_(ss);
   for (var i = 0; i < moves.length; i++) {
     var mv = moves[i];
-    if (mv.fund_id !== fundId || mv.status !== 'pending' || !(mv.amount > 0)) continue;
+    if (mv.fund_id !== fundId || !(mv.amount > 0)) continue;
     if (!sameAmount_(mv.amount, amount)) continue;
-    candidates.push({
-      kind: 'pending',
-      move_id: mv.id,
-      amount: Math.abs(mv.amount),
-      label: 'Manual deposit of ' + formatMoneyPlain_(Math.abs(mv.amount)) + ' already counted'
-    });
+    if (mv.status === 'pending' && !String(mv.tx_id || '').trim()) {
+      candidates.push({
+        kind: 'pending',
+        move_id: mv.id,
+        amount: Math.abs(mv.amount),
+        label: 'Manual deposit of ' + formatMoneyPlain_(Math.abs(mv.amount)) + ' already counted'
+      });
+      continue;
+    }
+    if (isUnlinkedCompletedManualMove_(mv)) {
+      candidates.push({
+        kind: 'completed',
+        move_id: mv.id,
+        amount: Math.abs(mv.amount),
+        label: 'Fold Reserve deposit of ' + formatMoneyPlain_(Math.abs(mv.amount)) + ' already counted'
+      });
+    }
   }
 
   var table = readTable_(getTab_(ss, 'Transactions'));
@@ -520,11 +544,11 @@ function applyFundCategorization_(ss, txRow, fundId, choice) {
     var pending = null;
     var pairCandidate = null;
     for (var c = 0; c < candidates.length; c++) {
-      if (choice.move_id && candidates[c].move_id === choice.move_id && candidates[c].kind === 'pending') pending = candidates[c];
+      if (choice.move_id && candidates[c].move_id === choice.move_id && isMoveMatchCandidate_(candidates[c])) pending = candidates[c];
       if (choice.tx_id && candidates[c].tx_id === choice.tx_id) pairCandidate = candidates[c];
     }
     if (!pending && !pairCandidate) {
-      if (candidates[0].kind === 'pending') pending = candidates[0];
+      if (isMoveMatchCandidate_(candidates[0])) pending = candidates[0];
       else pairCandidate = candidates[0];
     }
     if (pending) {
@@ -534,10 +558,21 @@ function applyFundCategorization_(ss, txRow, fundId, choice) {
         if (movesPending[p].id === pending.move_id) pendingMove = movesPending[p];
       }
       if (!pendingMove) throw makeError_('NOT_FOUND', 'Pending deposit not found');
+      if (String(pendingMove.tx_id || '').trim()) {
+        throw makeError_('VALIDATION', 'That deposit is already linked to a transfer');
+      }
       applied = false;
-      role = 'pending_match';
       moveId = pendingMove.id;
-      markMovePosted_(ss, pendingMove, String(txRow.tx_id), '');
+      if (pendingMove.status === 'completed' && isUnlinkedCompletedManualMove_(pendingMove)) {
+        role = 'completed_match';
+        pendingMove.tx_id = String(txRow.tx_id);
+        writeFundMoveRow_(ss, pendingMove);
+      } else if (pendingMove.status === 'pending') {
+        role = 'pending_match';
+        markMovePosted_(ss, pendingMove, String(txRow.tx_id), '');
+      } else {
+        throw makeError_('NOT_FOUND', 'Pending deposit not found');
+      }
     } else if (pairCandidate) {
       var pairLink = findFundTxLink_(readFundTxLinks_(ss), pairCandidate.tx_id);
       if (!pairLink) throw makeError_('NOT_FOUND', 'Matching transfer not found');
@@ -590,11 +625,11 @@ function undoFundCategorization_(ss, txId, restoreTx) {
   if (!link) return null;
   var pairId = link.pair_tx_id;
   if (link.applied) reverseAppliedFundLink_(ss, link);
-  if (link.role === 'pending_match' && link.move_id) {
+  if ((link.role === 'pending_match' || link.role === 'completed_match') && link.move_id) {
     var moves = readFundMovesV2_(ss);
     for (var i = 0; i < moves.length; i++) {
       if (moves[i].id === link.move_id) {
-        moves[i].status = 'pending';
+        moves[i].status = link.role === 'completed_match' ? 'completed' : 'pending';
         moves[i].tx_id = '';
         writeFundMoveRow_(ss, moves[i]);
       }

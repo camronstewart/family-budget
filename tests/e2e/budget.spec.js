@@ -431,6 +431,42 @@ test('Fold Reserve flows stay usable at 320px width', async ({ page, request }) 
   await expect(page.locator('.fund-item', { hasText: 'Car repair' })).not.toContainText('Pending transfer');
 });
 
+test('categorizing a later transfer links to a completed Fold Reserve deposit without double-counting', async ({ page, request }) => {
+  await request.post('/test/seed-savings');
+  await openApp(page);
+  await setFoldReserveBalance(page, 800, 0);
+  await page.click('#btn-savings-back');
+  await linkCarRepairToFold(page);
+  await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
+  await page.fill('#fund-adjust-amount', '250');
+  await page.click('#btn-save-fund-adjust');
+  const car = page.locator('.fund-item', { hasText: 'Car repair' });
+  await expect(car.getByRole('button', { name: /Transferred:/ })).toBeVisible();
+  await car.getByRole('button', { name: /Transferred:/ }).click();
+  await expect(car).not.toContainText('Pending transfer');
+  await expandIncome(page);
+  const availableAfterDeposit = await page.locator('#hero-amount').textContent();
+  const savingsAfterDeposit = await page.locator('#hero-spent-line').textContent();
+  await expect(car).toContainText('$650 / $1,200');
+
+  await page.click('#btn-view-excluded');
+  await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
+  await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Car repair' }).click();
+  await expect(page.locator('#tx-match-choice')).toBeVisible();
+  await expect(page.locator('#tx-match-message')).toContainText('already be counted');
+  await page.click('#btn-match-link');
+  await expect(page.locator('#hero-amount')).toHaveText(availableAfterDeposit);
+  await expect(page.locator('#hero-spent-line')).toHaveText(savingsAfterDeposit);
+  await expect(page.locator('.fund-item', { hasText: 'Car repair' })).toContainText('$650 / $1,200');
+  await expect(page.locator('.fund-item', { hasText: 'Car repair' })).not.toContainText('Pending transfer');
+
+  await page.reload();
+  await expect(page.locator('#app-view')).toBeVisible();
+  await expandIncome(page);
+  await expect(page.locator('#hero-amount')).toHaveText(availableAfterDeposit);
+  await expect(page.locator('.fund-item', { hasText: 'Car repair' })).toContainText('$650 / $1,200');
+});
+
 test('categorizing a transfer asks before linking a pending deposit', async ({ page, request }) => {
   await request.post('/test/seed-savings');
   await openApp(page);
