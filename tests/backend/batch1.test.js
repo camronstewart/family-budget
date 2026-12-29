@@ -64,17 +64,17 @@ describe('batch 1 refund splits, pending returns, sweeps, deletes, savings, and 
 
   it('returning a pending linked deposit clears the pending transfer and restores unassigned cash', () => {
     const api = loadBackend({ seed: savingsSeed() });
-    const beforeAccount = account(api, 'm1_hysa');
+    const beforeAccount = account(api, 'schwab_family');
     const before = monthSummary(api, '2026-12');
     api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'deposit' });
     assert.equal(fund(api, 'fund_trips').pending_amount, 250);
-    assert.equal(account(api, 'm1_hysa').pending_total, 250);
+    assert.equal(account(api, 'schwab_family').pending_total, 250);
 
     const returned = api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'return' });
     assert.equal(returned.ok, true);
     assert.equal(fund(api, 'fund_trips').saved_amount, 3000);
     assert.equal(fund(api, 'fund_trips').pending_amount, 0);
-    const afterAccount = account(api, 'm1_hysa');
+    const afterAccount = account(api, 'schwab_family');
     assert.equal(afterAccount.pending_total, 0);
     assert.equal(afterAccount.unassigned, beforeAccount.unassigned);
     assert.equal(monthSummary(api, '2026-12').left_to_spend, before.left_to_spend);
@@ -87,7 +87,7 @@ describe('batch 1 refund splits, pending returns, sweeps, deletes, savings, and 
     api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 100, kind: 'return' });
     assert.equal(fund(api, 'fund_trips').saved_amount, 3150);
     assert.equal(fund(api, 'fund_trips').pending_amount, 150);
-    assert.equal(account(api, 'm1_hysa').pending_total, 150);
+    assert.equal(account(api, 'schwab_family').pending_total, 150);
     assert.equal(monthSummary(api, '2026-12').assigned_to_savings, 150);
   });
 
@@ -101,7 +101,7 @@ describe('batch 1 refund splits, pending returns, sweeps, deletes, savings, and 
     assert.equal(swept.ok, true);
     assert.equal(fund(api, 'fund_trips').saved_amount, 3100);
     assert.equal(fund(api, 'fund_trips').pending_amount, 100);
-    assert.equal(account(api, 'm1_hysa').pending_total, 100);
+    assert.equal(account(api, 'schwab_family').pending_total, 100);
     const after = monthSummary(api, '2026-12');
     assert.equal(after.left_to_spend, before.left_to_spend - 100);
     assert.equal(after.assigned_to_savings, 100);
@@ -157,8 +157,7 @@ describe('batch 1 refund splits, pending returns, sweeps, deletes, savings, and 
     const seed = savingsSeed();
     seed.SavingsBalances = [
       ['account_id', 'account_name', 'balance', 'last_updated'],
-      ['m1_hysa', 'M1 High-Yield Savings', 10000, '2026-12-26T12:00:00.000Z'],
-      ['schwab_family', 'Schwab Family Saving', 2400, '2026-12-26T12:00:00.000Z'],
+      ['schwab_family', 'Schwab Family Saving', 10000, '2026-12-26T12:00:00.000Z'],
       ['navy_federal', 'Navy Federal savings', 1500, '2026-12-26T12:00:00.000Z'],
       ['fold_reserve', 'Fold Reserve', 80, '2026-12-26T12:00:00.000Z']
     ];
@@ -223,7 +222,7 @@ describe('batch 1 refund splits, pending returns, sweeps, deletes, savings, and 
       saved_amount: 200,
       monthly_target: 50,
       icon: 'car',
-      account_id: 'm1_hysa',
+      account_id: 'schwab_family',
       already_in_savings: true
     });
     assert.equal(created.ok, true);
@@ -234,7 +233,7 @@ describe('batch 1 refund splits, pending returns, sweeps, deletes, savings, and 
     const after = monthSummary(api, '2026-12');
     assert.equal(after.left_to_spend, before.left_to_spend);
     assert.equal(after.assigned_to_savings, before.assigned_to_savings);
-    assert.equal(account(api, 'm1_hysa').allocated, 6200);
+    assert.equal(account(api, 'schwab_family').allocated, 6200);
   });
 
   it('creating a fund with already in savings off still takes the opening balance from the month', () => {

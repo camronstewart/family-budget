@@ -1,8 +1,7 @@
 /**
  * Family Budget — savings-account linking for sinking funds.
  *
- * Allowed accounts (no other M1 accounts):
- *   m1_hysa        M1 High-Yield Savings     Plaid-synced
+ * Allowed accounts:
  *   schwab_family  Schwab Family Saving      Plaid-synced
  *   navy_federal   Navy Federal savings      Plaid-synced
  *   fold_reserve   Fold Reserve              manual (household edits the balance)
@@ -25,7 +24,6 @@
  */
 
 var SAVINGS_ACCOUNT_CATALOG_ = [
-  { account_id: 'm1_hysa', name: 'M1 High-Yield Savings', is_manual: false, source: 'plaid' },
   { account_id: 'schwab_family', name: 'Schwab Family Saving', is_manual: false, source: 'plaid' },
   { account_id: 'navy_federal', name: 'Navy Federal savings', is_manual: false, source: 'plaid' },
   { account_id: 'fold_reserve', name: 'Fold Reserve', is_manual: true, source: 'manual' }
@@ -57,7 +55,7 @@ function normalizeAccountId_(val) {
   var id = String(val || '').trim();
   if (!id) return '';
   if (!savingsAccountById_(id)) {
-    throw makeError_('VALIDATION', 'Savings account must be M1 High-Yield Savings, Schwab Family Saving, Navy Federal savings, or Fold Reserve');
+    throw makeError_('VALIDATION', 'Savings account must be Schwab Family Saving, Navy Federal savings, or Fold Reserve');
   }
   return id;
 }

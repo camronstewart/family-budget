@@ -276,7 +276,8 @@ test('savings overview shows balance, minimum, allocations, and unassigned', asy
   await openApp(page);
   await page.click('#btn-open-savings');
   await expect(page.locator('#savings-view')).toBeVisible();
-  await expect(page.locator('#savings-view')).toContainText('M1 High-Yield Savings');
+  await expect(page.locator('#savings-view')).toContainText('Schwab Family Saving');
+  await expect(page.locator('#savings-view')).not.toContainText('M1');
   await expect(page.locator('#savings-view')).toContainText('$10,000');
   await expect(page.locator('#savings-view')).toContainText('Available for sinking funds');
   await expect(page.locator('#savings-view')).toContainText('$7,000');
@@ -305,7 +306,7 @@ test('linked deposit shows pending transfer and lowers left to spend', async ({ 
   await request.post('/test/seed-savings');
   await openApp(page);
   await page.getByRole('button', { name: 'Deposit to Family Trips' }).click();
-  await expect(page.locator('#fund-adjust-account')).toContainText('Goes to M1 High-Yield Savings');
+  await expect(page.locator('#fund-adjust-account')).toContainText('Goes to Schwab Family Saving');
   await page.fill('#fund-adjust-amount', '250');
   await expect(page.locator('#fund-adjust-summary')).toContainText('Pending transfer');
   await page.click('#btn-save-fund-adjust');
@@ -354,8 +355,8 @@ test('Fold Reserve is manual, editable, and persists across reload', async ({ pa
   const foldCard = page.locator('.savings-account-card', { hasText: 'Fold Reserve' });
   await expect(foldCard).toContainText('Manual');
   await expect(foldCard).toContainText('No Fold Reserve balance set yet');
-  await expect(page.locator('.savings-account-card', { hasText: 'M1 High-Yield Savings' })).toContainText('Actual balance from bank sync');
-  await expect(page.locator('.savings-account-card', { hasText: 'M1 High-Yield Savings' }).getByRole('button', { name: /Fold Reserve balance/ })).toHaveCount(0);
+  await expect(page.locator('.savings-account-card', { hasText: 'Schwab Family Saving' })).toContainText('Actual balance from bank sync');
+  await expect(page.locator('.savings-account-card', { hasText: 'Schwab Family Saving' }).getByRole('button', { name: /Fold Reserve balance/ })).toHaveCount(0);
   await setFoldReserveBalance(page, 800, 100);
   await expect(foldCard).toContainText('$800');
   await expect(foldCard).toContainText('Minimum balance, kept aside');
