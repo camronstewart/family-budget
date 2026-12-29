@@ -35,7 +35,6 @@ Create or let the app create a tab named `SavingsBalances` with this header row:
 
 | account_id | account_name | balance | last_updated |
 | --- | --- | --- | --- |
-| `m1_hysa` | M1 High-Yield Savings |  |  |
 | `schwab_family` | Schwab Family Saving |  |  |
 | `navy_federal` | Navy Federal savings |  |  |
 
@@ -43,7 +42,7 @@ Fold Reserve (`fold_reserve`) is a manual account. The household edits its balan
 
 Rules for the daily sync:
 
-- Write only these three savings accounts. Do not write any other M1 account. Do not write `fold_reserve`.
+- Write only these two savings accounts. Do not write `fold_reserve`.
 - `balance` is the actual current balance in dollars. If the sync cannot fetch an account, leave `balance` blank. Do not write `0` unless the bank reports zero.
 - `last_updated` is an ISO-8601 timestamp of the successful fetch, stored as text.
 - Update the matching `account_id` row. Do not append a second row for the same account.
@@ -88,7 +87,7 @@ Existing excluded refunds already stored with that needs-review reason stay excl
 - `fund.adjust` `{ id, month, amount, kind: "deposit"|"spend"|"return" }`
 - `fund.save` and `fund.delete` also require `month` (`YYYY-MM` text)
 - `fund.save` may include `already_in_savings: true` when creating a fund whose opening balance is already in savings. That opening balance does not reduce the month and does not create a pending transfer.
-- `fund.save` / `fund.link` may include `account_id`: `m1_hysa`, `schwab_family`, `navy_federal`, or `fold_reserve`
+- `fund.save` / `fund.link` may include `account_id`: `schwab_family`, `navy_federal`, or `fold_reserve`. A leftover unknown `account_id` on a sinking fund is treated as unlinked.
 - `tx.split` keeps a refund as refunds on both split parts, so a split refund still reduces spending.
 - Returning or reversing a pending linked deposit reduces or cancels the matching pending transfer.
 - `surplus.sweep` into a linked sinking fund creates the same pending transfer as a regular linked deposit.

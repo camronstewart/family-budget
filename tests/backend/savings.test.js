@@ -20,20 +20,19 @@ function seedWithSavings() {
   const seed = defaultSeed();
   seed.SinkingFunds = [
     ['id', 'name', 'goal_amount', 'saved_amount', 'monthly_target', 'target_date', 'icon', 'updated_at', 'account_id'],
-    ['fund_trips', 'Family Trips', 6000, 0, 250, '', 'plane', '', 'm1_hysa'],
-    ['fund_car', 'Car Replacement', 8000, 0, 200, '', 'car', '', 'm1_hysa'],
-    ['fund_gifts', 'Christmas & Gifts', 1500, 0, 100, '', 'gift', '', 'm1_hysa'],
+    ['fund_trips', 'Family Trips', 6000, 0, 250, '', 'plane', '', 'schwab_family'],
+    ['fund_car', 'Car Replacement', 8000, 0, 200, '', 'car', '', 'schwab_family'],
+    ['fund_gifts', 'Christmas & Gifts', 1500, 0, 100, '', 'gift', '', 'schwab_family'],
     ['fund_demo', 'Car repair', 1200, 400, 100, '2027-06', 'car', '', '']
   ];
   seed.SavingsBalances = [
     ['account_id', 'account_name', 'balance', 'last_updated'],
-    ['m1_hysa', 'M1 High-Yield Savings', 10000, '2026-12-26T12:00:00.000Z'],
-    ['schwab_family', 'Schwab Family Saving', 2400, '2026-12-26T12:00:00.000Z'],
+    ['schwab_family', 'Schwab Family Saving', 10000, '2026-12-26T12:00:00.000Z'],
     ['navy_federal', 'Navy Federal savings', '', '']
   ];
   seed.SavingsAccounts = [
     ['account_id', 'account_name', 'minimum_balance', 'updated_at'],
-    ['m1_hysa', 'M1 High-Yield Savings', 3000, '2026-12-26T12:00:00.000Z']
+    ['schwab_family', 'Schwab Family Saving', 3000, '2026-12-26T12:00:00.000Z']
   ];
   seed.Transactions.push(
     ['tx_dec_save_out', '2026-12-20', '2026-12', 'Sample transfer to savings', 250, 'Excluded', 'plaid', '2026-12-20|sample transfer to savings|-25000|1', true, 'savings_investment', '2026-12-20T00:00:00.000Z', '2026-12-20T00:00:00.000Z'],
@@ -48,12 +47,12 @@ describe('savings account linking for sinking funds', () => {
   beforeEach(() => { api = loadBackend({ seed: seedWithSavings() }); });
 
   it('shows actual balance, minimum, available, and missing balances honestly', () => {
-    const m1 = account(api, 'm1_hysa');
-    assert.equal(m1.balance, 10000);
-    assert.equal(m1.minimum_balance, 3000);
-    assert.equal(m1.available_for_funds, 7000);
-    assert.equal(m1.balance_missing, false);
-    assert.equal(m1.last_updated, '2026-12-26T12:00:00.000Z');
+    const schwab = account(api, 'schwab_family');
+    assert.equal(schwab.balance, 10000);
+    assert.equal(schwab.minimum_balance, 3000);
+    assert.equal(schwab.available_for_funds, 7000);
+    assert.equal(schwab.balance_missing, false);
+    assert.equal(schwab.last_updated, '2026-12-26T12:00:00.000Z');
 
     const navy = account(api, 'navy_federal');
     assert.equal(navy.balance, null);
@@ -65,7 +64,7 @@ describe('savings account linking for sinking funds', () => {
   it('assigns existing savings without changing the month budget', () => {
     const before = monthSummary(api, '2026-12');
     const res = api.call('savings.allocate', {
-      account_id: 'm1_hysa',
+      account_id: 'schwab_family',
       minimum_balance: 3000,
       allocations: [
         { fund_id: 'fund_trips', amount: 3000 },
@@ -85,7 +84,7 @@ describe('savings account linking for sinking funds', () => {
 
   it('warns when allocations exceed money above the minimum', () => {
     const res = api.call('savings.allocate', {
-      account_id: 'm1_hysa',
+      account_id: 'schwab_family',
       allocations: [
         { fund_id: 'fund_trips', amount: 4000 },
         { fund_id: 'fund_car', amount: 2500 },
@@ -99,14 +98,14 @@ describe('savings account linking for sinking funds', () => {
   });
 
   it('rejects savings accounts that are not on the allowlist', () => {
-    const res = api.call('fund.link', { id: 'fund_demo', account_id: 'm1_checking' });
+    const res = api.call('fund.link', { id: 'fund_demo', account_id: 'unknown_checking' });
     assert.equal(res.ok, false);
-    assert.match(res.error.message, /M1 High-Yield Savings/);
+    assert.match(res.error.message, /Schwab Family Saving/);
   });
 
   it('linked monthly deposits reduce the month and stay pending', () => {
     api.call('savings.allocate', {
-      account_id: 'm1_hysa',
+      account_id: 'schwab_family',
       allocations: [{ fund_id: 'fund_trips', amount: 3000 }]
     });
     const before = monthSummary(api, '2026-12');
@@ -155,7 +154,7 @@ describe('savings account linking for sinking funds', () => {
   });
 
   it('does not auto-match a pending deposit to an unrelated same-amount transfer', () => {
-    api.call('fund.link', { id: 'fund_trips', account_id: 'm1_hysa' });
+    api.call('fund.link', { id: 'fund_trips', account_id: 'schwab_family' });
     api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'deposit' });
     const seedRow = api.ss.getSheetByName('Transactions');
     seedRow.appendRow(['tx_unrelated_250', '2026-12-26', '2026-12', 'Sample unrelated internal transfer', 250, 'Excluded', 'plaid', '2026-12-26|sample unrelated internal transfer|-25000|1', true, 'internal_transfer', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z']);
@@ -224,7 +223,7 @@ describe('savings account linking for sinking funds', () => {
 
   it('does not warn that pending deposits over-allocate before the bank balance rises', () => {
     api.call('savings.allocate', {
-      account_id: 'm1_hysa',
+      account_id: 'schwab_family',
       allocations: [
         { fund_id: 'fund_trips', amount: 3000 },
         { fund_id: 'fund_car', amount: 2000 },
@@ -232,9 +231,9 @@ describe('savings account linking for sinking funds', () => {
       ]
     });
     api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 250, kind: 'deposit' });
-    const m1 = account(api, 'm1_hysa');
-    assert.equal(m1.pending_total, 250);
-    assert.equal(m1.over_allocated, false);
+    const schwab = account(api, 'schwab_family');
+    assert.equal(schwab.pending_total, 250);
+    assert.equal(schwab.over_allocated, false);
   });
 
   it('leaves credit card payments excluded until the user categorizes them', () => {
@@ -288,25 +287,25 @@ describe('Fold Reserve manual savings account', () => {
     return api.ss.getSheetByName('SavingsBalances').data;
   }
 
-  it('lists Fold Reserve as a manual catalog account and keeps the other three Plaid-synced', () => {
+  it('lists Fold Reserve as a manual catalog account and keeps the other two Plaid-synced', () => {
     const accounts = api.call('budget.get', { month: '2026-12' }).data.savings_accounts;
-    assert.deepEqual(accounts.map((a) => a.account_id), ['m1_hysa', 'schwab_family', 'navy_federal', 'fold_reserve']);
+    assert.deepEqual(accounts.map((a) => a.account_id), ['schwab_family', 'navy_federal', 'fold_reserve']);
     const fold = account(api, 'fold_reserve');
     assert.equal(fold.name, 'Fold Reserve');
     assert.equal(fold.is_manual, true);
     assert.equal(fold.source, 'manual');
     assert.equal(fold.balance_missing, true);
-    ['m1_hysa', 'schwab_family', 'navy_federal'].forEach((id) => {
+    ['schwab_family', 'navy_federal'].forEach((id) => {
       assert.equal(account(api, id).is_manual, false);
       assert.equal(account(api, id).source, 'plaid');
     });
   });
 
-  it('still rejects accounts that are not on the four-account catalog', () => {
-    const res = api.call('fund.link', { id: 'fund_demo', account_id: 'm1_checking' });
+  it('still rejects accounts that are not on the three-account catalog', () => {
+    const res = api.call('fund.link', { id: 'fund_demo', account_id: 'unknown_checking' });
     assert.equal(res.ok, false);
     assert.match(res.error.message, /Fold Reserve/);
-    assert.match(res.error.message, /M1 High-Yield Savings/);
+    assert.match(res.error.message, /Schwab Family Saving/);
   });
 
   it('lets the household edit the Fold Reserve balance without touching other SavingsBalances rows', () => {
@@ -325,9 +324,6 @@ describe('Fold Reserve manual savings account', () => {
     assert.match(fold.last_updated, /^\d{4}-\d{2}-\d{2}T/);
 
     const after = balancesSheet();
-    const m1Before = before.find((row) => row[0] === 'm1_hysa');
-    const m1After = after.find((row) => row[0] === 'm1_hysa');
-    assert.deepEqual(m1After, m1Before);
     assert.deepEqual(after.find((row) => row[0] === 'schwab_family'), before.find((row) => row[0] === 'schwab_family'));
     assert.deepEqual(after.find((row) => row[0] === 'navy_federal'), before.find((row) => row[0] === 'navy_federal'));
     const foldRow = after.find((row) => row[0] === 'fold_reserve');
@@ -337,13 +333,12 @@ describe('Fold Reserve manual savings account', () => {
   });
 
   it('rejects balance edits for Plaid-synced accounts', () => {
-    ['m1_hysa', 'schwab_family', 'navy_federal'].forEach((id) => {
+    ['schwab_family', 'navy_federal'].forEach((id) => {
       const res = api.call('savings.balance.save', { account_id: id, balance: 1 });
       assert.equal(res.ok, false);
       assert.match(res.error.message, /stays synced from the bank/);
     });
-    assert.equal(account(api, 'm1_hysa').balance, 10000);
-    assert.equal(account(api, 'schwab_family').balance, 2400);
+    assert.equal(account(api, 'schwab_family').balance, 10000);
   });
 
   it('links a sinking fund to Fold Reserve and reports allocated and unassigned cash', () => {
@@ -392,7 +387,7 @@ describe('Fold Reserve manual savings account', () => {
     assert.equal(completed.data.update_balance, true);
     assert.equal(account(api, 'fold_reserve').balance, 850);
     assert.equal(fund(api, 'fund_demo').pending_amount, 0);
-    assert.equal(account(api, 'm1_hysa').balance, 10000);
+    assert.equal(account(api, 'schwab_family').balance, 10000);
   });
 
   it('starts the Fold Reserve balance at the deposit when none was set yet', () => {
@@ -518,5 +513,45 @@ describe('Fold Reserve manual savings account', () => {
     assert.equal(linked.data.fund_matched, true);
     assert.equal(fund(api, 'fund_demo').saved_amount, 450);
     assert.equal(monthSummary(api, '2026-12').left_to_spend, afterDeposit.left_to_spend);
+  });
+});
+
+describe('removed savings account links degrade as unlinked', () => {
+  function seedWithRemovedAccount() {
+    const seed = seedWithSavings();
+    seed.SinkingFunds[1][8] = 'm1_hysa';
+    seed.SavingsBalances.push(['m1_hysa', 'Removed savings', 10000, '2026-12-26T12:00:00.000Z']);
+    seed.SavingsAccounts.push(['m1_hysa', 'Removed savings', 3000, '2026-12-26T12:00:00.000Z']);
+    seed.FundMoves = [
+      ['id', 'month', 'fund_id', 'amount', 'kind', 'created_at', 'tx_id', 'status', 'pair_tx_id', 'account_id'],
+      ['fm-removed', '2026-12', 'fund_trips', 250, 'deposit', '2026-12-20T00:00:00.000Z', '', 'pending', '', 'm1_hysa']
+    ];
+    seed.SinkingFunds[1][3] = 250;
+    return seed;
+  }
+
+  it('treats leftover removed-account fund links as unlinked without crashing', () => {
+    const api = loadBackend({ seed: seedWithRemovedAccount() });
+    const data = api.call('budget.get', { month: '2026-12' });
+    assert.equal(data.ok, true);
+    assert.deepEqual(data.data.savings_accounts.map((a) => a.account_id), ['schwab_family', 'navy_federal', 'fold_reserve']);
+    assert.equal(data.data.savings_accounts.some((a) => /m1/i.test(a.account_id) || /m1/i.test(a.name)), false);
+    const trips = fund(api, 'fund_trips');
+    assert.equal(trips.account_id, '');
+    assert.equal(trips.account_name, '');
+    assert.equal(trips.saved_amount, 250);
+    assert.equal(trips.pending_amount, 250);
+    assert.equal(account(api, 'schwab_family').allocated, 0);
+    const before = monthSummary(api, '2026-12');
+    const deposited = api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 50, kind: 'deposit' });
+    assert.equal(deposited.ok, true);
+    assert.equal(fund(api, 'fund_trips').saved_amount, 300);
+    assert.equal(fund(api, 'fund_trips').pending_amount, 250);
+    assert.equal(monthSummary(api, '2026-12').left_to_spend, before.left_to_spend - 50);
+    const returned = api.call('fund.adjust', { id: 'fund_trips', month: '2026-12', amount: 50, kind: 'return' });
+    assert.equal(returned.ok, true);
+    assert.equal(fund(api, 'fund_trips').pending_amount, 200);
+    const rejected = api.call('fund.link', { id: 'fund_demo', account_id: 'm1_hysa' });
+    assert.equal(rejected.ok, false);
   });
 });

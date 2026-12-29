@@ -187,7 +187,7 @@ test('already in savings opening balance does not reduce the month', async ({ pa
   await page.fill('#fund-saved', '200');
   await page.locator('#fund-saved').blur();
   await expect(page.locator('#fund-already-saved')).toBeChecked();
-  await page.locator('#fund-account-pills .cat-pill', { hasText: 'M1 High-Yield Savings' }).click();
+  await page.locator('#fund-account-pills .cat-pill', { hasText: 'Schwab Family Saving' }).click();
   await page.click('#btn-save-fund');
   await expect(page.locator('#funds-list')).toContainText('Sample insurance');
   await expect(page.locator('#funds-list')).not.toContainText('$200.00 pending');

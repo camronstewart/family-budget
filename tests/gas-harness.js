@@ -253,20 +253,19 @@ function savingsSeed() {
   const seed = defaultSeed();
   seed.SinkingFunds = [
     ['id', 'name', 'goal_amount', 'saved_amount', 'monthly_target', 'target_date', 'icon', 'updated_at', 'account_id'],
-    ['fund_trips', 'Family Trips', 6000, 3000, 250, '', 'plane', '', 'm1_hysa'],
-    ['fund_car', 'Car Replacement', 8000, 2000, 200, '', 'car', '', 'm1_hysa'],
-    ['fund_gifts', 'Christmas & Gifts', 1500, 1000, 100, '', 'gift', '', 'm1_hysa'],
+    ['fund_trips', 'Family Trips', 6000, 3000, 250, '', 'plane', '', 'schwab_family'],
+    ['fund_car', 'Car Replacement', 8000, 2000, 200, '', 'car', '', 'schwab_family'],
+    ['fund_gifts', 'Christmas & Gifts', 1500, 1000, 100, '', 'gift', '', 'schwab_family'],
     ['fund_demo', 'Car repair', 1200, 400, 100, '2027-06', 'car', '', '']
   ];
   seed.SavingsBalances = [
     ['account_id', 'account_name', 'balance', 'last_updated'],
-    ['m1_hysa', 'M1 High-Yield Savings', 10000, '2026-12-26T12:00:00.000Z'],
-    ['schwab_family', 'Schwab Family Saving', 2400, '2026-12-26T12:00:00.000Z'],
+    ['schwab_family', 'Schwab Family Saving', 10000, '2026-12-26T12:00:00.000Z'],
     ['navy_federal', 'Navy Federal savings', 1500, '2026-12-26T12:00:00.000Z']
   ];
   seed.SavingsAccounts = [
     ['account_id', 'account_name', 'minimum_balance', 'updated_at'],
-    ['m1_hysa', 'M1 High-Yield Savings', 3000, '2026-12-26T12:00:00.000Z']
+    ['schwab_family', 'Schwab Family Saving', 3000, '2026-12-26T12:00:00.000Z']
   ];
   seed.Transactions.push(
     ['tx_dec_save_out', '2026-12-20', '2026-12', 'Sample transfer to savings', 250, 'Excluded', 'plaid', '2026-12-20|sample transfer to savings|-25000|1', true, 'savings_investment', '2026-12-20T00:00:00.000Z', '2026-12-20T00:00:00.000Z']
@@ -278,12 +277,11 @@ function releaseSeed() {
   const seed = defaultSeed();
   seed.SavingsAccounts = [
     ['account_id', 'account_name', 'minimum_balance', 'updated_at'],
-    ['m1_hysa', 'M1 High-Yield Savings', 0, '2026-12-26T12:00:00.000Z']
+    ['schwab_family', 'Schwab Family Saving', 0, '2026-12-26T12:00:00.000Z']
   ];
   seed.SavingsBalances = [
     ['account_id', 'account_name', 'balance', 'last_updated'],
-    ['m1_hysa', 'M1 High-Yield Savings', 2500, '2026-12-26T12:00:00.000Z'],
-    ['schwab_family', 'Schwab Family Saving', '', ''],
+    ['schwab_family', 'Schwab Family Saving', 2500, '2026-12-26T12:00:00.000Z'],
     ['navy_federal', 'Navy Federal savings', '', '']
   ];
   seed.Transactions.push(

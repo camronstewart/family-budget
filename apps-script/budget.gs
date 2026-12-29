@@ -645,6 +645,12 @@ function fundNumber_(v) {
   return isFinite(n) ? roundCents_(n) : 0;
 }
 
+function linkedSavingsAccountId_(val) {
+  var id = String(val || '').trim();
+  if (!id) return '';
+  return savingsAccountById_(id) ? id : '';
+}
+
 function fundRowToObj_(r) {
   var targetDate = r.target_date;
   if (isSheetDate_(targetDate) || typeof targetDate === 'number') {
@@ -661,7 +667,7 @@ function fundRowToObj_(r) {
     monthly_target: fundNumber_(r.monthly_target),
     target_date: targetDate,
     icon: String(r.icon || '').trim(),
-    account_id: String(r.account_id || '').trim(),
+    account_id: linkedSavingsAccountId_(r.account_id),
     updated_at: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at || ''),
     pct: goal > 0 ? Math.min(100, Math.round((saved / goal) * 1000) / 10) : 0
   };
@@ -848,7 +854,7 @@ function handleFundDelete_(ss, req) {
   var monthNet = roundCents_(Math.max(0, fundMonthBudgetNet_(ss, fund.id, month)));
   var returned = roundCents_(Math.min(saved, monthNet));
   var historical = roundCents_(Math.max(0, saved - returned));
-  if (fund.account_id) releasePendingFundAmount_(ss, fund.id, saved, month);
+  releasePendingFundAmount_(ss, fund.id, saved, month);
   var monthNetAfterPending = roundCents_(Math.max(0, fundMonthBudgetNet_(ss, fund.id, month)));
   var returnedAfterPending = roundCents_(Math.min(saved, monthNetAfterPending));
   if (returnedAfterPending > 0) appendFundMove_(ss, month, fund.id, -returnedAfterPending, 'delete');
@@ -878,7 +884,7 @@ function recordFundSavedDecrease_(ss, month, fund, amount, kind) {
   var remaining = roundCents_(amount);
   if (!(remaining > 0)) return 0;
   var released = 0;
-  if (fund && fund.account_id) {
+  if (fund) {
     released = releasePendingFundAmount_(ss, fund.id, remaining, month);
     remaining = roundCents_(remaining - released);
   }

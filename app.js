@@ -31,7 +31,7 @@
     incomeMode: 'actual',
     loading: false,
     view: 'month',
-    savingsAccountId: 'm1_hysa',
+    savingsAccountId: 'schwab_family',
     fundAccountId: '',
     txSelectedFundId: '',
     pendingFundMatch: null,
@@ -47,7 +47,6 @@
   };
 
   const SAVINGS_ACCOUNTS = [
-    { account_id: 'm1_hysa', name: 'M1 High-Yield Savings', is_manual: false, source: 'plaid' },
     { account_id: 'schwab_family', name: 'Schwab Family Saving', is_manual: false, source: 'plaid' },
     { account_id: 'navy_federal', name: 'Navy Federal savings', is_manual: false, source: 'plaid' },
     { account_id: 'fold_reserve', name: 'Fold Reserve', is_manual: true, source: 'manual' }
@@ -91,9 +90,27 @@
     return fmtWhole.format(safe);
   }
 
+  function isKnownSavingsAccount(id) {
+    return SAVINGS_ACCOUNTS.some((account) => account.account_id === id);
+  }
+
+  function sanitizeBudgetData(data) {
+    if (!data) return data;
+    if (Array.isArray(data.savings_accounts)) {
+      data.savings_accounts = data.savings_accounts.filter((account) => isKnownSavingsAccount(account.account_id));
+    }
+    if (Array.isArray(data.sinking_funds)) {
+      data.sinking_funds = data.sinking_funds.map((fund) => {
+        if (!fund || !fund.account_id || isKnownSavingsAccount(fund.account_id)) return fund;
+        return Object.assign({}, fund, { account_id: '', account_name: '', account_is_manual: false });
+      });
+    }
+    return data;
+  }
+
   function applyBudgetData(data) {
     if (!data) return;
-    state.data = data;
+    state.data = sanitizeBudgetData(data);
     if (data.month) state.month = data.month;
     $('app-view').classList.remove('is-unloaded');
     renderAll();
@@ -1448,7 +1465,7 @@
         [
           [formatMonthLabel(state.month).split(' ')[0] + ' left to spend', formatMoney(available, true) + ' → ' + formatMoney(after, true)],
           [fund.name, formatMoney(fund.saved_amount, true) + ' → ' + formatMoney(round2(Number(fund.saved_amount || 0) + typed), true)],
-          ['Pending transfer to ' + fund.account_name.replace(' High-Yield Savings', '').replace(' Family Saving', '').replace(' savings', ''), formatMoney(typed, true)]
+          ['Pending transfer to ' + fund.account_name.replace(' Family Saving', '').replace(' savings', ''), formatMoney(typed, true)]
         ].forEach((pair) => {
           const row = document.createElement('div');
           row.className = 'deposit-summary-row tabular';
@@ -1662,7 +1679,7 @@
     $('fund-saved-help').hidden = false;
     $('fund-saved-help').textContent = 'Saved so far comes from ' + formatMonthLabel(state.month) + '. Raising it uses that month\'s available money. Lowering it returns money to that month.';
     state.fundIcon = fund && fund.icon ? fund.icon : 'piggy';
-    state.fundAccountId = fund && fund.account_id ? fund.account_id : '';
+    state.fundAccountId = fund && isKnownSavingsAccount(fund.account_id) ? fund.account_id : '';
     state.fundAlreadyInSavingsTouched = false;
     renderFundAlreadyInSavings(!fund);
     renderFundAccountPicker(state.fundAccountId);
