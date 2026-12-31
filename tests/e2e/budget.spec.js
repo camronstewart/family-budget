@@ -572,6 +572,32 @@ test('reload paints the last saved month from local cache', async ({ page }) => 
   await expect(page.locator('#available-compact-amount')).toHaveText('$4,089.48');
 });
 
+test.describe('stale refresh', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('a slow month refresh cannot overwrite a Fold Reserve save', async ({ page, request }) => {
+    await request.post('/test/seed-savings');
+    await openApp(page);
+    let delayGets = false;
+    await page.route('**/api', async (route) => {
+      const body = route.request().postDataJSON();
+      const response = await route.fetch();
+      if (delayGets && body && body.action === 'budget.get') {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      await route.fulfill({ response });
+    });
+    delayGets = true;
+    await page.reload();
+    await expect(page.locator('#sum-planned')).not.toHaveText('$0.00');
+    await setFoldReserveBalance(page, 800, 0);
+    await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$800');
+    await page.waitForTimeout(2500);
+    await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$800');
+    await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).not.toContainText('Balance unavailable');
+  });
+});
+
 test('review banner ignores normal exclusions and new categories appear', async ({ page, request }) => {
   await request.post('/test/seed-release');
   await openApp(page);

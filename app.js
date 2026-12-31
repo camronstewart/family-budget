@@ -151,10 +151,13 @@
     return null;
   }
 
+  let dataEpoch = 0;
+
   function applyBudgetData(data, options) {
     if (!data) return;
     state.data = sanitizeBudgetData(data);
     if (data.month) state.month = data.month;
+    dataEpoch += 1;
     $('app-view').classList.remove('is-unloaded');
     renderAll();
     if (!options || options.persist !== false) writeBudgetCache(state.data);
@@ -339,12 +342,15 @@
       ? ('Updating ' + formatMonthLabel(state.month) + '…')
       : ('Loading ' + formatMonthLabel(state.month) + '…');
     $('load-error').hidden = true;
+    const epoch = dataEpoch;
     try {
       const data = await api('budget.get', { month: state.month });
+      if (epoch !== dataEpoch) return;
       applyBudgetData(data);
       if (preserveScroll || background || showingCached) restoreScroll(scrollY);
       else window.scrollTo(0, 0);
     } catch (err) {
+      if (epoch !== dataEpoch) return;
       $('load-error-text').textContent = state.data
         ? ((err.message || 'Could not load this month.') + ' The last loaded month is still shown.')
         : (err.message || 'Could not load this month.');
@@ -2808,6 +2814,10 @@
       $('sheet-fold-balance').close();
       showToast('Saved Fold Reserve balance (' + formatMoney(balance, true) + ')');
       await applyMutationResult(savedFold);
+      if (savedFold && Array.isArray(savedFold.savings_accounts) && state.data) {
+        state.data.savings_accounts = savedFold.savings_accounts;
+        writeBudgetCache(state.data);
+      }
       if (state.view === 'savings') renderSavingsOverview();
       if (state.view === 'savings-setup') renderSavingsSetup(true);
     } catch (err) {
