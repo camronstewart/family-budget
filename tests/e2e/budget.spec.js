@@ -13,7 +13,13 @@ async function openApp(page) {
   await expect(page.locator('#sum-planned')).not.toHaveText('$0.00');
 }
 
+async function openTab(page, name) {
+  await page.click('#tab-' + name);
+  await expect(page.locator('#tab-' + name)).toHaveAttribute('aria-current', 'page');
+}
+
 async function expandIncome(page) {
+  await openTab(page, 'budget');
   if (await page.locator('#btn-income-toggle').getAttribute('aria-expanded') !== 'true') {
     await page.click('#btn-income-toggle');
   }
@@ -82,6 +88,7 @@ test('restoring excluded income raises available to spend', async ({ page }) => 
   await openApp(page);
   await expect(page.locator('#btn-review-excluded')).toBeHidden();
   await page.click('#btn-view-excluded');
+  await openTab(page, 'activity');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample excluded bonus' }).click();
   await expect(page.locator('#sheet-tx-sub')).toContainText('Excluded by you');
   await page.click('#btn-toggle-exclude');
@@ -155,12 +162,14 @@ test('log, recategorize, and exclude a transaction', async ({ page }) => {
   await page.fill('#log-amount', '12.50');
   await page.fill('#log-note', 'Sample snack');
   await page.click('#btn-save-log');
+  await openTab(page, 'activity');
   await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample snack' })).toBeVisible();
 
   await page.locator('#tx-list .tx-row', { hasText: 'Sample snack' }).click();
   await page.locator('#tx-category-pills .cat-pill', { hasText: 'Dining' }).click();
   await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample snack' })).toContainText('Dining');
 
+  await openTab(page, 'activity');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample snack' }).click();
   await page.click('#btn-toggle-exclude');
   await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample snack' })).toContainText('Excluded by you');
@@ -174,6 +183,7 @@ test('csv import adds synthetic rows and raises available to spend', async ({ pa
     mimeType: 'text/csv',
     buffer: Buffer.from(csv)
   });
+  await openTab(page, 'activity');
   await expect(page.locator('#tx-list .tx-row', { hasText: 'Sample market' })).toBeVisible();
   await expect(page.locator('#plan-received-line')).toHaveText('Received $4,700');
   await expect(page.locator('#hero-amount')).toHaveText('$4,571.23');
@@ -181,6 +191,7 @@ test('csv import adds synthetic rows and raises available to spend', async ({ pa
 
 test('sinking fund deposit updates saved amount', async ({ page }) => {
   await openApp(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await expect(page.locator('#fund-adjust-source')).toContainText('This money comes from Dec 2026');
   await page.fill('#fund-adjust-amount', '50');
@@ -195,6 +206,7 @@ test('sinking fund deposit updates saved amount', async ({ page }) => {
 
 test('sinking fund deposit cannot exceed available to spend', async ({ page }) => {
   await openApp(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await page.fill('#fund-adjust-amount', '5000');
   await page.click('#btn-save-fund-adjust');
@@ -205,11 +217,13 @@ test('sinking fund deposit cannot exceed available to spend', async ({ page }) =
 
 test('spend leaves the month budget alone and return restores a deposit', async ({ page }) => {
   await openApp(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await page.fill('#fund-adjust-amount', '50');
   await page.click('#btn-save-fund-adjust');
   await expect(page.locator('#hero-amount')).toHaveText('$4,039.48');
 
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Spend or return from Car repair' }).click();
   await expect(page.locator('#sheet-fund-adjust-title')).toHaveText('Spend from Car repair');
   await page.fill('#fund-adjust-amount', '20');
@@ -217,6 +231,7 @@ test('spend leaves the month budget alone and return restores a deposit', async 
   await expect(page.locator('#funds-summary')).toContainText('$430');
   await expect(page.locator('#hero-amount')).toHaveText('$4,039.48');
 
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Spend or return from Car repair' }).click();
   await page.click('#fund-adjust-modes [data-fund-mode="return"]');
   await expect(page.locator('#fund-adjust-source')).toContainText('back into Dec 2026');
@@ -229,6 +244,7 @@ test('spend leaves the month budget alone and return restores a deposit', async 
 
 test('fund deposit stays in December after switching months and reloading', async ({ page }) => {
   await openApp(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await page.fill('#fund-adjust-amount', '50');
   await page.click('#btn-save-fund-adjust');
@@ -247,6 +263,7 @@ test('fund deposit stays in December after switching months and reloading', asyn
 
 test('surplus sweep uses available to spend and deducts it', async ({ page }) => {
   await openApp(page);
+  await openTab(page, 'funds');
   await expect(page.locator('#btn-open-sweep')).toContainText('Sweep $4,089.48 to Sinking Funds');
   await page.click('#btn-open-sweep');
   await expect(page.locator('#sheet-sweep-sub')).toContainText('This money comes from Dec 2026');
@@ -259,6 +276,7 @@ test('surplus sweep uses available to spend and deducts it', async ({ page }) =>
 
 test('balance month keeps sinking fund deposits in savings', async ({ page }) => {
   await openApp(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await page.fill('#fund-adjust-amount', '50');
   await page.click('#btn-save-fund-adjust');
@@ -274,6 +292,7 @@ test('balance month keeps sinking fund deposits in savings', async ({ page }) =>
 test('savings overview shows balance, minimum, allocations, and unassigned', async ({ page, request }) => {
   await request.post('/test/seed-savings');
   await openApp(page);
+  await openTab(page, 'funds');
   await page.click('#btn-open-savings');
   await expect(page.locator('#savings-view')).toBeVisible();
   await expect(page.locator('#savings-view')).toContainText('Schwab Family Saving');
@@ -291,6 +310,7 @@ test('adjusting allocations recalculates and does not change available to spend'
   await request.post('/test/seed-savings');
   await openApp(page);
   const before = await page.locator('#hero-amount').textContent();
+  await openTab(page, 'funds');
   await page.click('#btn-open-savings');
   await page.getByRole('button', { name: 'Adjust' }).first().click();
   await expect(page.locator('#savings-setup-view')).toBeVisible();
@@ -305,6 +325,7 @@ test('adjusting allocations recalculates and does not change available to spend'
 test('linked deposit shows pending transfer and lowers left to spend', async ({ page, request }) => {
   await request.post('/test/seed-savings');
   await openApp(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Family Trips' }).click();
   await expect(page.locator('#fund-adjust-account')).toContainText('Goes to Schwab Family Saving');
   await page.fill('#fund-adjust-amount', '250');
@@ -319,10 +340,12 @@ test('excluded transfer can be categorized to a sinking fund and undone', async 
   await request.post('/test/seed-savings');
   await openApp(page);
   await page.click('#btn-view-excluded');
+  await openTab(page, 'activity');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
   await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Family Trips' }).click();
   await expect(page.locator('#hero-spent-line')).toContainText('Savings $250');
   await page.click('#btn-view-excluded');
+  await openTab(page, 'activity');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
   await page.click('#btn-undo-fund-tx');
   await expect(page.locator('#hero-spent-line')).toContainText('Savings $0');
@@ -330,6 +353,7 @@ test('excluded transfer can be categorized to a sinking fund and undone', async 
 
 async function setFoldReserveBalance(page, balance, minimum) {
   if (await page.locator('#savings-view').isHidden()) {
+    await openTab(page, 'funds');
     await page.click('#btn-open-savings');
   }
   await expect(page.locator('#savings-view')).toContainText('Fold Reserve');
@@ -342,6 +366,7 @@ async function setFoldReserveBalance(page, balance, minimum) {
 }
 
 async function linkCarRepairToFold(page) {
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Edit Car repair sinking fund' }).click();
   await page.locator('#fund-account-pills .cat-pill', { hasText: 'Fold Reserve' }).click();
   await page.click('#btn-save-fund');
@@ -351,6 +376,7 @@ async function linkCarRepairToFold(page) {
 test('Fold Reserve is manual, editable, and persists across reload', async ({ page, request }) => {
   await request.post('/test/seed-savings');
   await openApp(page);
+  await openTab(page, 'funds');
   await page.click('#btn-open-savings');
   const foldCard = page.locator('.savings-account-card', { hasText: 'Fold Reserve' });
   await expect(foldCard).toContainText('Manual');
@@ -366,6 +392,7 @@ test('Fold Reserve is manual, editable, and persists across reload', async ({ pa
   await expect(foldCard).toContainText('Updated');
   await page.reload();
   await expect(page.locator('#app-view')).toBeVisible();
+  await openTab(page, 'funds');
   await page.click('#btn-open-savings');
   await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$800');
   await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$100');
@@ -377,6 +404,7 @@ test('linking a fund to Fold Reserve updates allocated and unassigned cash', asy
   await setFoldReserveBalance(page, 800, 100);
   await page.click('#btn-savings-back');
   await linkCarRepairToFold(page);
+  await openTab(page, 'funds');
   await page.click('#btn-open-savings');
   const foldCard = page.locator('.savings-account-card', { hasText: 'Fold Reserve' });
   await expect(foldCard).toContainText('$800');
@@ -392,6 +420,7 @@ test('Fold Reserve deposit stays pending until Transferred and can update the ba
   await setFoldReserveBalance(page, 800, 0);
   await page.click('#btn-savings-back');
   await linkCarRepairToFold(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await expect(page.locator('#fund-adjust-account')).toContainText('Goes to Fold Reserve');
   await expect(page.locator('#fund-adjust-account-help')).toContainText('tap Transferred');
@@ -404,11 +433,13 @@ test('Fold Reserve deposit stays pending until Transferred and can update the ba
   await car.getByRole('button', { name: /Transferred:/ }).click();
   await expect(car).not.toContainText('Pending transfer');
   await expect(car.getByRole('button', { name: /Transferred:/ })).toHaveCount(0);
+  await openTab(page, 'funds');
   await page.click('#btn-open-savings');
   await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$850');
   await page.reload();
   await expect(page.locator('#app-view')).toBeVisible();
   await expect(page.locator('.fund-item', { hasText: 'Car repair' })).not.toContainText('Pending transfer');
+  await openTab(page, 'funds');
   await page.click('#btn-open-savings');
   await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$850');
 });
@@ -421,6 +452,7 @@ test('Fold Reserve flows stay usable at 320px width', async ({ page, request }) 
   await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('Manual');
   await page.click('#btn-savings-back');
   await linkCarRepairToFold(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await page.fill('#fund-adjust-amount', '50');
   await page.click('#btn-save-fund-adjust');
@@ -438,6 +470,7 @@ test('categorizing a later transfer links to a completed Fold Reserve deposit wi
   await setFoldReserveBalance(page, 800, 0);
   await page.click('#btn-savings-back');
   await linkCarRepairToFold(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Car repair' }).click();
   await page.fill('#fund-adjust-amount', '250');
   await page.click('#btn-save-fund-adjust');
@@ -451,6 +484,7 @@ test('categorizing a later transfer links to a completed Fold Reserve deposit wi
   await expect(car).toContainText('$650 / $1,200');
 
   await page.click('#btn-view-excluded');
+  await openTab(page, 'activity');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
   await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Car repair' }).click();
   await expect(page.locator('#tx-match-choice')).toBeVisible();
@@ -471,11 +505,13 @@ test('categorizing a later transfer links to a completed Fold Reserve deposit wi
 test('categorizing a transfer asks before linking a pending deposit', async ({ page, request }) => {
   await request.post('/test/seed-savings');
   await openApp(page);
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Deposit to Family Trips' }).click();
   await page.fill('#fund-adjust-amount', '250');
   await page.click('#btn-save-fund-adjust');
   await expect(page.locator('#funds-list')).toContainText('$250.00 pending');
   await page.click('#btn-view-excluded');
+  await openTab(page, 'activity');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample transfer to savings' }).click();
   await page.locator('#tx-fund-pills .cat-pill', { hasText: 'Family Trips' }).click();
   await expect(page.locator('#tx-match-choice')).toBeVisible();
@@ -554,6 +590,7 @@ test('marking a needs-review credit as a refund reduces spending', async ({ page
   await openApp(page);
   const before = await page.locator('#hero-amount').textContent();
   await page.click('#btn-review-excluded');
+  await openTab(page, 'activity');
   await page.locator('#tx-list .tx-row', { hasText: 'Sample shoe store refund' }).click();
   await expect(page.locator('#tx-refund-box')).toBeVisible();
   await page.locator('#tx-refund-pills .cat-pill', { hasText: 'Clothing' }).click();
@@ -567,6 +604,7 @@ test('marking a needs-review credit as a refund reduces spending', async ({ page
 test('zero minimum balance shows $0 and unassigned stays aligned', async ({ page, request }) => {
   await request.post('/test/seed-release');
   await openApp(page);
+  await openTab(page, 'funds');
   await page.click('#btn-open-savings');
   await expect(page.locator('#savings-view')).toContainText('Minimum balance, kept aside');
   await expect(page.locator('#savings-view')).not.toContainText('-$0');
@@ -673,6 +711,7 @@ test('adding, editing, and deleting a sinking fund updates the planned total', a
   await expandIncome(page);
   await expect(page.locator('#funds-planned-amount')).toHaveText('$100/mo');
 
+  await openTab(page, 'funds');
   await page.click('#btn-add-fund');
   await page.fill('#fund-name', 'Sample holiday');
   await page.fill('#fund-goal', '500');
@@ -682,13 +721,22 @@ test('adding, editing, and deleting a sinking fund updates the planned total', a
   await expect(page.locator('#sheet-fund')).toBeHidden();
   await expect(page.locator('#funds-planned-amount')).toHaveText('$144.72/mo');
 
-  await page.getByRole('button', { name: 'Edit Sample holiday sinking fund' }).click();
+  await openTab(page, 'funds');
+  await expect(page.locator('#funds-list')).toContainText('Sample holiday');
+  const editHoliday = page.getByRole('button', { name: 'Edit Sample holiday sinking fund' });
+  await expect(editHoliday).toBeVisible();
+  await editHoliday.scrollIntoViewIfNeeded();
+  await editHoliday.click();
   await page.fill('#fund-monthly', '50');
   await page.click('#btn-save-fund');
   await expect(page.locator('#sheet-fund')).toBeHidden();
   await expect(page.locator('#funds-planned-amount')).toHaveText('$150/mo');
 
-  await page.getByRole('button', { name: 'Edit Sample holiday sinking fund' }).click();
+  await openTab(page, 'funds');
+  const deleteHoliday = page.getByRole('button', { name: 'Edit Sample holiday sinking fund' });
+  await expect(deleteHoliday).toBeVisible();
+  await deleteHoliday.scrollIntoViewIfNeeded();
+  await deleteHoliday.click();
   await page.click('#btn-delete-fund');
   await page.click('#btn-delete-fund');
   await expect(page.locator('#sheet-fund')).toBeHidden();
@@ -701,6 +749,7 @@ test('changing a sinking fund monthly target does not change budget totals', asy
   const before = await budgetFigures(page);
   await expect(page.locator('#funds-planned-amount')).toHaveText('$100/mo');
 
+  await openTab(page, 'funds');
   await page.getByRole('button', { name: 'Edit Car repair sinking fund' }).click();
   await page.fill('#fund-monthly', '175.25');
   await page.click('#btn-save-fund');
@@ -716,6 +765,7 @@ test('changing a sinking fund monthly target does not change budget totals', asy
 });
 
 async function assertFundsPlannedFits(page, width) {
+  await expandIncome(page);
   await expect(page.locator('#btn-income-toggle')).toBeVisible();
   await expect(page.locator('#income-toggle-status')).toBeVisible();
   await expect(page.locator('#funds-planned-label')).toBeVisible();
@@ -750,6 +800,7 @@ test('sinking funds planned stays readable at 390px and 320px', async ({ page, b
   await expect(narrowPage.locator('#funds-planned-amount')).toHaveText('$100/mo');
   await assertFundsPlannedFits(narrowPage, 320);
 
+  await openTab(narrowPage, 'funds');
   await narrowPage.getByRole('button', { name: 'Edit Car repair sinking fund' }).click();
   await narrowPage.fill('#fund-monthly', '1234567.89');
   await narrowPage.click('#btn-save-fund');

@@ -92,7 +92,7 @@ button { user-select: none; cursor: pointer; }
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px));
 }
 
 .topbar {
@@ -133,6 +133,18 @@ button { user-select: none; cursor: pointer; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .content { padding: 16px 16px 24px; display: flex; flex-direction: column; gap: 16px; }
+.app-panel { display: flex; flex-direction: column; gap: 16px; }
+.fund-item, .tx-row, .bucket-row, .cat-row { scroll-margin-bottom: 168px; scroll-margin-top: 72px; }
+.available-compact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0 2px;
+  border-top: 1px solid var(--border);
+}
+.available-compact .plan-label { margin: 0; }
+.available-compact strong { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
 
 .hero-card {
   background: var(--surface);
@@ -345,7 +357,7 @@ button { user-select: none; cursor: pointer; }
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 0;
+  bottom: calc(56px + env(safe-area-inset-bottom, 0px));
   width: 100%;
   max-width: 480px;
   z-index: var(--z-sticky);
@@ -353,10 +365,41 @@ button { user-select: none; cursor: pointer; }
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border-top: 1px solid var(--border);
-  padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 16px 8px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+}
+
+.tab-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 0;
+  width: 100%;
+  max-width: 480px;
+  z-index: var(--z-sticky);
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  background: rgba(250, 250, 249, 0.98);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-top: 1px solid var(--border);
+  padding: 4px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+}
+.tab-btn {
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 12px;
+}
+.tab-btn.is-active {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .action-btn {
@@ -1146,7 +1189,9 @@ body[data-spend-view="remaining"] .other-spend-row .cat-line {
 .other-name { padding-left: 34px; }
 
 @media (max-width: 360px) {
-  .content { padding-left: 12px; padding-right: 12px; }
+  .content { padding: 12px 12px 16px; gap: 12px; }
+  .app-panel { gap: 12px; }
+  .hero-card { padding: 12px; }
   .view-toggle button { font-size: 13px; }
   .col-head { grid-template-columns: 24px minmax(0, 1fr) max-content max-content max-content; }
   .cat-line, .other-spend-row .cat-line {
@@ -1161,6 +1206,8 @@ body[data-spend-view="remaining"] .other-spend-row .cat-line {
   .sav-row .val { font-size: 12.5px; }
   .inc-toggle { gap: 6px; }
   .inc-toggle-label { font-size: 13px; }
+  .tab-btn { font-size: 12px; }
+  .available-compact strong { font-size: 18px; }
   .funds-planned-row { gap: 8px; }
   .funds-planned-row .plan-value { font-size: 16px; }
   .legend { font-size: 10.5px; gap: 6px; }

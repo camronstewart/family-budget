@@ -1,16 +1,19 @@
 # Family Budget design standard
 
-Family Budget is a one-screen iPhone PWA. A household member should understand the selected month in about 30 seconds and see the next action without hunting.
+Family Budget is an iPhone PWA with three focused views: Budget, Activity, and Funds. A household member should understand the selected month in about 30 seconds and reach transactions or sinking funds in one tap, without scrolling through the whole month.
 
 ## 30-second month read
 
-On the first screen, in this order:
+On the Budget view, in this order:
 
 1. **Which month** is selected.
 2. **Planned, spent, and remaining** for the month, with a toggle for All, Planned, Spent, or Remaining.
-3. **Category status** — each category uses the same toggle and turns green, yellow, or red from spent ÷ planned.
-4. **Income and balance** — inside Income & left to assign: budgeted amount, received amount, left to assign, Balance month, Available to spend, and the informational sinking funds planned total.
-5. **What to do next** — balance the month, review excluded rows, edit a planned amount, log, or sync.
+3. **Available to spend** and **Left to assign**, visible without opening a sheet.
+4. **Category status** — each category uses the same toggle and turns green, yellow, or red from spent ÷ planned.
+5. **Income and balance** — inside Income & left to assign: budgeted amount, received amount, left to assign, Balance month, Available to spend, and the informational sinking funds planned total.
+6. **What to do next** — balance the month, review excluded rows, edit a planned amount, log, sync, or open Activity or Funds.
+
+Activity holds recent transactions, category filters, and excluded or needs-review rows. Funds holds sinking funds and the entry to Savings accounts. The bottom tab bar switches those views. Sync CSV and Log stay reachable from every view.
 
 If a number needs a sentence to be trusted, put that sentence next to the number.
 
@@ -57,12 +60,12 @@ Balancing must be obvious:
 - Font: system UI (`-apple-system`, SF Pro, Segoe UI). Body 16px. Hero amount 44px / 800. Section titles 16px / 700. Hints and meta 13px.
 - Use tabular numbers for money.
 - Keep 8px rhythm: 8 / 12 / 16 / 24.
-- Do not add extra screens for routine budget work. Sheets are for edits.
+- Keep routine budget work on Budget, Activity, and Funds. Sheets are for edits. Do not add extra screens beyond those three views and the existing Savings accounts and Review moves screens.
 
 ## Tap targets and safe areas
 
 - Interactive controls are at least 44×44px.
-- Top bar respects `safe-area-inset-top`. Bottom bar and sheets respect `safe-area-inset-bottom`.
+- Top bar respects `safe-area-inset-top`. The action bar, tab bar, and sheets respect `safe-area-inset-bottom`.
 - Primary actions stay reachable above the home indicator.
 - Do not rely on hover.
 
@@ -104,6 +107,7 @@ Balancing must be obvious:
 - A savings account below its minimum shows a warning even when $0 is assigned to funds.
 - A Fold Reserve deposit stays pending until Transferred. The confirmation can add the deposit to the recorded Fold Reserve balance in the same tap, and leaves the box off when no balance is set yet.
 - Month switch updates every income figure.
+- Budget, Activity, and Funds are each one tap from the bottom tab bar. Tapping a category opens Activity filtered to that category.
 
 ## Review before implementation
 

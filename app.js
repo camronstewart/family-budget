@@ -31,6 +31,7 @@
     incomeMode: 'actual',
     loading: false,
     view: 'month',
+    tab: 'budget',
     savingsAccountId: 'schwab_family',
     fundAccountId: '',
     txSelectedFundId: '',
@@ -431,6 +432,11 @@
     amtEl.className = 'plan-value tabular' + (left < 0 ? ' is-over' : ' is-ok');
     $('hero-spent-line').textContent = 'Income ' + formatMoney(income) + ' · Savings ' + formatMoney(assignedSavings) + ' · Spent ' + formatMoney(spent);
     $('hero-explain').textContent = 'Budgeted income − savings set aside − spent.';
+    const compact = $('available-compact-amount');
+    if (compact) {
+      compact.textContent = left < 0 ? '-' + formatMoney(Math.abs(left)) : formatMoney(left);
+      compact.className = 'tabular' + (left < 0 ? ' is-over' : '');
+    }
   }
 
   function renderBuckets(buckets) {
@@ -471,6 +477,7 @@
         state.filterCategory = state.filterCategory === b.category ? '' : b.category;
         renderBuckets(state.data.buckets || []);
         renderTransactions(state.data.transactions || []);
+        if (state.filterCategory) showTab('activity');
       });
 
       const iconWrap = document.createElement('span');
@@ -766,6 +773,7 @@
       showToast(loggingIncome
         ? 'Logged income ' + formatMoney(amount, true)
         : 'Logged ' + formatMoney(amount, true) + ' in ' + state.logSelectedCategory);
+      showTab('activity');
       await loadBudget();
     } catch (err) {
       errEl.textContent = err.message || 'Could not save expense.';
@@ -1051,6 +1059,7 @@
           state.month = latest;
         }
       }
+      showTab('activity');
       await loadBudget();
     } catch (err) {
       showToast(err.message || 'CSV import failed');
@@ -2396,12 +2405,29 @@
     return 'Updated ' + new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
   }
 
+  function showTab(tab) {
+    const next = tab === 'activity' || tab === 'funds' ? tab : 'budget';
+    state.tab = next;
+    ['budget', 'activity', 'funds'].forEach((name) => {
+      const panel = $('panel-' + name);
+      const btn = $('tab-' + name);
+      if (panel) panel.hidden = name !== next;
+      if (btn) {
+        btn.classList.toggle('is-active', name === next);
+        if (name === next) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
+      }
+    });
+    window.scrollTo(0, 0);
+  }
+
   function showMonthView() {
     state.view = 'month';
     $('savings-view').hidden = true;
     $('savings-setup-view').hidden = true;
     $('moves-view').hidden = true;
     $('app-view').hidden = false;
+    showTab(state.tab || 'budget');
   }
 
   function showSavingsView() {
@@ -3157,14 +3183,17 @@
       state.filterExcluded = false;
       state.filterNeedsReview = true;
       renderTransactions(state.data.transactions || []);
-      $('tx-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      showTab('activity');
     });
     $('btn-view-excluded').addEventListener('click', () => {
       state.filterCategory = '';
       state.filterNeedsReview = false;
       state.filterExcluded = true;
       renderTransactions(state.data.transactions || []);
-      $('tx-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      showTab('activity');
+    });
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => showTab(btn.dataset.tab));
     });
     $('btn-review-moves').addEventListener('click', showMovesView);
     $('btn-moves-back').addEventListener('click', showMonthView);
@@ -3237,7 +3266,10 @@
       renderFundAlreadyInSavings(!state.editingFund);
     });
     $('btn-open-savings').addEventListener('click', showSavingsView);
-    $('btn-savings-back').addEventListener('click', showMonthView);
+    $('btn-savings-back').addEventListener('click', () => {
+      state.tab = 'funds';
+      showMonthView();
+    });
     $('btn-setup-back').addEventListener('click', showSavingsView);
     $('btn-save-allocations').addEventListener('click', saveAllocations);
     $('setup-minimum').addEventListener('input', updateSetupMath);

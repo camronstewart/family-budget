@@ -1,6 +1,6 @@
 # Family Budget (Simple)
 
-An ultra-simple 1-screen iPhone-first Family Budget PWA backed by a private Google Sheet and standalone Google Apps Script API.
+An ultra-simple iPhone-first Family Budget PWA backed by a private Google Sheet and standalone Google Apps Script API. Budget, Activity, and Funds are one tap apart.
 
 ## Architecture
 - **Static PWA shell** (hosted on GitHub Pages): zero personal data, zero financial numbers, zero secrets.
@@ -15,13 +15,14 @@ Do not deploy from an agent PR. A human deployer should:
 1. In the existing Apps Script project, update `api.gs`, `budget.gs`, `csv.gs`, `income.gs`, and `appsscript.json` in place, and add `savings.gs` and `categories.gs` if they are not already there. Do not delete files. Do not leave two copies of the same file; Apps Script shares one global scope and duplicate function names will collide.
 2. Keep Script Properties unchanged. Confirm `MonthIncome` exists or will be created on first save. Do not change `Transactions` columns. Keep any daily-sync trigger writing `Transactions` and `SavingsBalances` as documented in `apps-script/README.md`.
 3. Create a new version of the existing web-app deployment so the `/exec` URL stays the same.
-4. Merge the frontend only after the backend is live, then confirm GitHub Pages and service worker cache `family-budget-shell-v17`.
+4. Confirm GitHub Pages and service worker cache `family-budget-shell-v18`. This navigation change is frontend-only; Apps Script does not need a redeploy.
 5. Smoke-check on iPhone: sign in, switch months, confirm Available to spend rises after income is restored or imported, set a custom amount, balance the month, and open Savings accounts. Confirm a missing synced balance is shown as unavailable rather than $0.
 
 ## Features
 - Month picker with **Planned / Spent / Remaining** totals, a four-way toggle, and category progress colored by spent ÷ planned.
 - Adjustable monthly income: each month budgets received income by default, or a custom amount that sync will not overwrite. Available to spend is income minus savings minus spending. **Balance month** edits every category and savings amount for that month only.
 - 14 clean editable monthly category buckets, including Medical, Utilities, Insurance, Debt, Subscriptions, Clothing, and Gifts & Holidays (tap a bucket to filter transactions, tap its target to edit for this month or all future months). Review moves can recategorize existing spending into the new categories after you confirm.
+- Bottom tabs for **Budget**, **Activity**, and **Funds**. Budget keeps the month summary, Available to spend, Left to assign, and categories. Activity holds recent transactions. Funds holds sinking funds and Savings accounts.
 - Recent transactions list with 1-tap recategorize and 2-tap delete.
 - **Month pace**: day-of-month tick on the hero progress bar plus an ahead/over-pace label.
 - **Sinking Funds**: compact fund list with progress, + Deposit / − Spend or return, add/edit/delete. Deposits, sweeps, and saved-amount increases come from the selected month's Available to spend and count as that month's savings. Spending uses money already in the fund. Return puts money back into the selected month. A fund can be linked to Schwab Family Saving, Navy Federal savings, or Fold Reserve. Savings accounts shows each account's balance, minimum kept aside, allocations, and unassigned money. Fold Reserve is manual: the household edits its balance, and a pending Fold deposit is cleared with Transferred. Assigning money already in savings does not change the month. Linked deposits to bank-synced accounts stay pending until the bank transfer appears.
