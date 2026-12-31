@@ -546,6 +546,58 @@ test('saving income shows the new numbers without a loading flash', async ({ pag
   await expect(page.locator('#hero-amount')).toHaveText('$4,389.48');
 });
 
+test('saving a target updates the month from the save response', async ({ page }) => {
+  await openApp(page);
+  const actions = [];
+  page.on('request', (req) => {
+    if (req.method() !== 'POST' || !req.url().includes('/api')) return;
+    try { actions.push(JSON.parse(req.postData() || '{}').action); } catch (_) {}
+  });
+  await page.locator('.bucket-target-btn').first().click();
+  await page.click('#sheet-target [data-scope="month"]');
+  await page.fill('#target-amount', '450');
+  await page.click('#btn-save-target');
+  await expect(page.locator('.bucket-target-btn').first()).toHaveText('$450.00');
+  await expect(page.locator('#load-status')).toBeHidden();
+  expect(actions.filter((action) => action === 'target.save')).toHaveLength(1);
+  expect(actions.filter((action) => action === 'budget.get')).toHaveLength(0);
+});
+
+test('reload paints the last saved month from local cache', async ({ page }) => {
+  await openApp(page);
+  const cached = await page.evaluate(() => localStorage.getItem('fb_budget_cache_v1'));
+  expect(cached).toContain('2026-12');
+  await page.reload();
+  await expect(page.locator('#sum-planned')).toHaveText('$2,900.00');
+  await expect(page.locator('#available-compact-amount')).toHaveText('$4,089.48');
+});
+
+test.describe('stale refresh', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('a slow month refresh cannot overwrite a Fold Reserve save', async ({ page, request }) => {
+    await request.post('/test/seed-savings');
+    await openApp(page);
+    let delayGets = false;
+    await page.route('**/api', async (route) => {
+      const body = route.request().postDataJSON();
+      const response = await route.fetch();
+      if (delayGets && body && body.action === 'budget.get') {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      await route.fulfill({ response });
+    });
+    delayGets = true;
+    await page.reload();
+    await expect(page.locator('#sum-planned')).not.toHaveText('$0.00');
+    await setFoldReserveBalance(page, 800, 0);
+    await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$800');
+    await page.waitForTimeout(2500);
+    await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).toContainText('$800');
+    await expect(page.locator('.savings-account-card', { hasText: 'Fold Reserve' })).not.toContainText('Balance unavailable');
+  });
+});
+
 test('review banner ignores normal exclusions and new categories appear', async ({ page, request }) => {
   await request.post('/test/seed-release');
   await openApp(page);

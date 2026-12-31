@@ -2,6 +2,7 @@
   'use strict';
 
   const SESSION_KEY = 'fb_session_v1';
+  const BUDGET_CACHE_KEY = 'fb_budget_cache_v1';
   const CFG = window.BUDGET_CONFIG || {};
 
   const state = {
@@ -109,12 +110,57 @@
     return data;
   }
 
-  function applyBudgetData(data) {
+  function readBudgetCache() {
+    try {
+      const raw = localStorage.getItem(BUDGET_CACHE_KEY);
+      if (!raw) return { months: {} };
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : { months: {} };
+    } catch (_) {
+      return { months: {} };
+    }
+  }
+
+  function writeBudgetCache(data) {
+    if (!data || !data.month || !state.session) return;
+    try {
+      const cache = readBudgetCache();
+      cache.months = cache.months || {};
+      cache.months[data.month] = data;
+      cache.saved_at = Date.now();
+      localStorage.setItem(BUDGET_CACHE_KEY, JSON.stringify(cache));
+    } catch (_) {}
+  }
+
+  function clearBudgetCache() {
+    try { localStorage.removeItem(BUDGET_CACHE_KEY); } catch (_) {}
+  }
+
+  function restoreCachedBudget(month) {
+    const cache = readBudgetCache();
+    const data = cache.months && cache.months[month || state.month];
+    if (!data || !data.summary) return false;
+    applyBudgetData(data, { persist: false });
+    return true;
+  }
+
+  function mutationBudget(res) {
+    if (!res) return null;
+    if (res.budget && res.budget.summary) return res.budget;
+    if (res.summary && res.buckets && res.transactions) return res;
+    return null;
+  }
+
+  let dataEpoch = 0;
+
+  function applyBudgetData(data, options) {
     if (!data) return;
     state.data = sanitizeBudgetData(data);
     if (data.month) state.month = data.month;
+    dataEpoch += 1;
     $('app-view').classList.remove('is-unloaded');
     renderAll();
+    if (!options || options.persist !== false) writeBudgetCache(state.data);
   }
 
   function restoreScroll(scrollY) {
@@ -122,8 +168,35 @@
     requestAnimationFrame(() => window.scrollTo(0, scrollY));
   }
 
+  function applyMutationResult(res, options) {
+    const budget = mutationBudget(res);
+    if (budget) {
+      applyBudgetData(budget);
+      if (options && options.preserveScroll) restoreScroll(options.scrollY || window.scrollY);
+      return Promise.resolve(budget);
+    }
+    return loadBudget(options);
+  }
+
   function reloadBudgetKeepingScroll() {
     return loadBudget({ preserveScroll: true });
+  }
+
+  function applyMutationKeepingScroll(res) {
+    const scrollY = window.scrollY;
+    return applyMutationResult(res, { preserveScroll: true, scrollY: scrollY });
+  }
+
+  function setSaveStatus(message, kind) {
+    const el = $('load-status');
+    if (!el) return;
+    if (!message) {
+      if (!state.loading) el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    el.textContent = message;
+    el.dataset.kind = kind || '';
   }
 
   function currentMonthLocal() {
@@ -195,6 +268,7 @@
   function clearSession() {
     state.session = '';
     localStorage.removeItem(SESSION_KEY);
+    clearBudgetCache();
   }
 
   function showAuthView(errMsg) {
@@ -254,22 +328,29 @@
 
   async function loadBudget(options) {
     const preserveScroll = !!(options && options.preserveScroll);
+    const background = !!(options && options.background);
     const scrollY = preserveScroll ? window.scrollY : 0;
     $('month-label').textContent = formatMonthLabel(state.month);
     const refreshBtn = $('btn-refresh');
     refreshBtn.classList.add('is-spinning');
     state.loading = true;
+    const hasVisibleMonth = !!(state.data && state.data.month === state.month);
+    if (!hasVisibleMonth) restoreCachedBudget(state.month);
+    const showingCached = !!(state.data && state.data.month === state.month);
     $('load-status').hidden = false;
-    $('load-status').textContent = 'Loading ' + formatMonthLabel(state.month) + '…';
+    $('load-status').textContent = showingCached
+      ? ('Updating ' + formatMonthLabel(state.month) + '…')
+      : ('Loading ' + formatMonthLabel(state.month) + '…');
     $('load-error').hidden = true;
+    const epoch = dataEpoch;
     try {
       const data = await api('budget.get', { month: state.month });
-      state.data = data;
-      $('app-view').classList.remove('is-unloaded');
-      renderAll();
-      if (preserveScroll) restoreScroll(scrollY);
+      if (epoch !== dataEpoch) return;
+      applyBudgetData(data);
+      if (preserveScroll || background || showingCached) restoreScroll(scrollY);
       else window.scrollTo(0, 0);
     } catch (err) {
+      if (epoch !== dataEpoch) return;
       $('load-error-text').textContent = state.data
         ? ((err.message || 'Could not load this month.') + ' The last loaded month is still shown.')
         : (err.message || 'Could not load this month.');
@@ -767,14 +848,16 @@
         date: date
       };
       if (loggingIncome) payload.type = 'income';
-      await api('tx.add', payload);
+      setSaveStatus('Saving…');
+      const saved = await api('tx.add', payload);
       $('sheet-log').close();
       state.month = date.slice(0, 7);
       showToast(loggingIncome
         ? 'Logged income ' + formatMoney(amount, true)
         : 'Logged ' + formatMoney(amount, true) + ' in ' + state.logSelectedCategory);
       showTab('activity');
-      await loadBudget();
+      await applyMutationResult(saved);
+      setSaveStatus('');
     } catch (err) {
       errEl.textContent = err.message || 'Could not save expense.';
       errEl.hidden = false;
@@ -925,6 +1008,7 @@
         payload.remember_merchant = true;
         payload.merchant_pattern = $('tx-merchant-pattern').value.trim() || suggestMerchantKeyword(payload.description);
       }
+      setSaveStatus('Saving…');
       const res = await api('tx.update', payload);
       $('sheet-tx').close();
       if (remember && res && res.rule_saved) {
@@ -932,7 +1016,8 @@
       } else {
         showToast('Saved transaction');
       }
-      await reloadBudgetKeepingScroll();
+      await applyMutationKeepingScroll(res);
+      setSaveStatus('');
     } catch (err) {
       errEl.textContent = err.message || 'Could not save this transaction.';
       errEl.hidden = false;
@@ -957,10 +1042,12 @@
     delBtn.disabled = true;
     delBtn.textContent = 'Deleting…';
     try {
-      await api('tx.delete', { tx_id: state.editingTx.tx_id });
+      setSaveStatus('Saving…');
+      const deleted = await api('tx.delete', { tx_id: state.editingTx.tx_id });
       $('sheet-tx').close();
       showToast('Transaction deleted');
-      await reloadBudgetKeepingScroll();
+      await applyMutationKeepingScroll(deleted);
+      setSaveStatus('');
     } catch (err) {
       showToast(err.message || 'Could not delete transaction');
       delBtn.disabled = false;
@@ -1011,7 +1098,8 @@
     saveBtn.textContent = 'Saving…';
 
     try {
-      await api('target.save', {
+      setSaveStatus('Saving…');
+      const savedTarget = await api('target.save', {
         category: state.editingTargetBucket.category,
         target_amount: amt,
         scope: state.targetScope,
@@ -1019,7 +1107,8 @@
       });
       $('sheet-target').close();
       showToast('Saved ' + formatMonthLabel(state.month) + ' ' + state.editingTargetBucket.category + ' target (' + formatMoney(amt) + ')');
-      await loadBudget();
+      await applyMutationResult(savedTarget);
+      setSaveStatus('');
     } catch (err) {
       errEl.textContent = err.message || 'Could not save target.';
       errEl.hidden = false;
@@ -1060,7 +1149,7 @@
         }
       }
       showTab('activity');
-      await loadBudget();
+      await applyMutationResult(res);
     } catch (err) {
       showToast(err.message || 'CSV import failed');
     } finally {
@@ -1162,7 +1251,7 @@
     showToast(res && res.fund_matched
       ? 'Linked to ' + ((fund && fund.name) || 'sinking fund') + ' · already counted'
       : 'Moved ' + formatMoney(tx.amount, true) + ' to ' + ((fund && fund.name) || 'sinking fund'));
-    await reloadBudgetKeepingScroll();
+    await applyMutationKeepingScroll(res);
   }
 
   async function applyTxFund(tx, fundId) {
@@ -1192,10 +1281,10 @@
     const tx = state.editingTx;
     if (!tx || !tx.fund_id) return;
     try {
-      await api('tx.update', { tx_id: tx.tx_id, fund_id: '' });
+      const undone = await api('tx.update', { tx_id: tx.tx_id, fund_id: '' });
       $('sheet-tx').close();
       showToast('Undid sinking fund transfer');
-      await reloadBudgetKeepingScroll();
+      await applyMutationKeepingScroll(undone);
     } catch (err) {
       showToast(err.message || 'Could not undo this transfer');
     }
@@ -1215,7 +1304,7 @@
       } else {
         showToast('Moved to ' + newCat);
       }
-      await reloadBudgetKeepingScroll();
+      await applyMutationKeepingScroll(res);
     } catch (err) {
       showToast(err.message || 'Could not update category');
     }
@@ -1407,7 +1496,7 @@
         toast += ' · balance ' + formatMoney(res.balance, true);
       }
       showToast(toast);
-      await loadBudget();
+      await applyMutationResult(res);
     } catch (err) {
       showToast(err.message || 'Could not mark the transfer.');
       if (btn) btn.disabled = false;
@@ -1596,7 +1685,7 @@
       else toast = 'Spent ' + formatMoney(amount, true) + ' from ' + fund.name;
       if (newSaved !== null) toast += ' · ' + formatMoney(newSaved) + ' saved';
       showToast(toast);
-      await loadBudget();
+      await applyMutationResult(res);
     } catch (err) {
       errEl.textContent = err.message || 'Could not update fund.';
       errEl.hidden = false;
@@ -1739,10 +1828,10 @@
     const btn = $('btn-save-fund');
     btn.disabled = true;
     try {
-      await api('fund.save', payload);
+      const savedFund = await api('fund.save', payload);
       $('sheet-fund').close();
       showToast((state.editingFund ? 'Saved ' : 'Added ') + name + ' · ' + formatMonthLabel(state.month));
-      await loadBudget();
+      await applyMutationResult(savedFund);
     } catch (err) {
       errEl.textContent = err.message || 'Could not save fund.';
       errEl.hidden = false;
@@ -1770,7 +1859,7 @@
       if (returned > 0) toast += ' · returned ' + formatMoney(returned, true) + ' to ' + formatMonthLabel(state.month);
       if (historical > 0) toast += ' · ' + formatMoney(historical, true) + ' already saved stays out of this month';
       showToast(toast);
-      await loadBudget();
+      await applyMutationResult(res);
     } catch (err) {
       showToast(err.message || 'Could not delete fund');
       del.disabled = false;
@@ -1954,8 +2043,7 @@
     try {
       const saved = await api('income.save', payload);
       $('sheet-income').close();
-      if (saved && saved.summary) applyBudgetData(saved);
-      else await loadBudget();
+      await applyMutationResult(saved);
       const savedAmt = state.incomeMode === 'custom' ? payload.custom_amount : (summaryOf().received_income || 0);
       showToast('Saved ' + formatMonthLabel(state.month) + ' income (' + formatMoney(state.incomeMode === 'custom' ? payload.custom_amount : savedAmt) + ')');
     } catch (err) {
@@ -1970,8 +2058,7 @@
   async function useActualIncome() {
     try {
       const saved = await api('income.save', { month: state.month, income_mode: 'actual' });
-      if (saved && saved.summary) applyBudgetData(saved);
-      else await loadBudget();
+      await applyMutationResult(saved);
       showToast(formatMonthLabel(state.month) + ' now uses received income');
     } catch (err) {
       showToast(err.message || 'Could not switch to received income');
@@ -2055,10 +2142,10 @@
     const btn = $('btn-save-balance');
     btn.disabled = true;
     try {
-      await api('plan.save', { month: state.month, allocations: allocations, savings_amount: savings });
+      const savedPlan = await api('plan.save', { month: state.month, allocations: allocations, savings_amount: savings });
       $('sheet-balance').close();
       showToast('Saved ' + formatMonthLabel(state.month) + ' plan');
-      await loadBudget();
+      await applyMutationResult(savedPlan);
     } catch (err) {
       errEl.textContent = err.message || 'Could not save this month.';
       errEl.hidden = false;
@@ -2088,10 +2175,10 @@
     const btn = $('btn-save-savings');
     btn.disabled = true;
     try {
-      await api('savings.save', { month: state.month, savings_amount: amt });
+      const savedSavings = await api('savings.save', { month: state.month, savings_amount: amt });
       $('sheet-savings').close();
       showToast('Saved ' + formatMonthLabel(state.month) + ' savings (' + formatMoney(amt) + ')');
-      await loadBudget();
+      await applyMutationResult(savedSavings);
     } catch (err) {
       errEl.textContent = err.message || 'Could not save savings.';
       errEl.hidden = false;
@@ -2266,7 +2353,7 @@
       $('sheet-sweep').close();
       const total = res && res.total !== undefined ? res.total : allocations.reduce((s, a) => s + a.amount, 0);
       showToast('Swept ' + formatMoney(total, true) + ' to ' + (allocations.length === 1 ? 'Sinking Funds' : allocations.length + ' funds'));
-      await loadBudget();
+      await applyMutationResult(res);
     } catch (err) {
       errEl.textContent = err.message || 'Could not sweep surplus.';
       errEl.hidden = false;
@@ -2293,10 +2380,10 @@
     const btn = $('btn-toggle-exclude');
     btn.disabled = true;
     try {
-      await api('tx.update', { tx_id: tx.tx_id, excluded: next });
+      const excluded = await api('tx.update', { tx_id: tx.tx_id, excluded: next });
       $('sheet-tx').close();
       showToast(next ? 'Excluded from totals' : 'Restored to budget');
-      await reloadBudgetKeepingScroll();
+      await applyMutationKeepingScroll(excluded);
     } catch (err) {
       showToast(err.message || 'Could not update transaction');
       btn.disabled = false;
@@ -2373,7 +2460,7 @@
     const btn = $('btn-split-tx');
     btn.disabled = true;
     try {
-      await api('tx.split', {
+      const split = await api('tx.split', {
         id: tx.tx_id,
         part1_amount: part1,
         part1_category: state.splitCat1,
@@ -2381,7 +2468,7 @@
       });
       $('sheet-tx').close();
       showToast('Split into ' + formatMoney(part1, true) + ' ' + state.splitCat1 + ' + ' + formatMoney(round2(total - part1), true) + ' ' + state.splitCat2);
-      await reloadBudgetKeepingScroll();
+      await applyMutationKeepingScroll(split);
     } catch (err) {
       errEl.textContent = err.message || 'Could not split transaction.';
       errEl.hidden = false;
@@ -2719,14 +2806,18 @@
     const btn = $('btn-save-fold-balance');
     btn.disabled = true;
     try {
-      await api('savings.balance.save', {
+      const savedFold = await api('savings.balance.save', {
         account_id: 'fold_reserve',
         balance: balance,
         minimum_balance: minimum
       });
       $('sheet-fold-balance').close();
       showToast('Saved Fold Reserve balance (' + formatMoney(balance, true) + ')');
-      await loadBudget();
+      await applyMutationResult(savedFold);
+      if (savedFold && Array.isArray(savedFold.savings_accounts) && state.data) {
+        state.data.savings_accounts = savedFold.savings_accounts;
+        writeBudgetCache(state.data);
+      }
       if (state.view === 'savings') renderSavingsOverview();
       if (state.view === 'savings-setup') renderSavingsSetup(true);
     } catch (err) {
@@ -2801,7 +2892,7 @@
         minimum_balance: minimum,
         allocations: allocations
       });
-      await loadBudget();
+      await applyMutationResult(res);
       showSavingsView();
       showToast(res && res.warning ? res.warning : 'Saved allocations · month left to spend unchanged');
     } catch (err) {
@@ -2850,12 +2941,12 @@
     const btn = $('btn-mark-refund');
     btn.disabled = true;
     try {
-      await api('tx.refund', { tx_id: tx.tx_id, category: state.refundCategory, mark_refund: true });
+      const refunded = await api('tx.refund', { tx_id: tx.tx_id, category: state.refundCategory, mark_refund: true });
       $('sheet-tx').close();
       state.filterNeedsReview = false;
       state.filterExcluded = false;
       showToast('Refund counted in ' + state.refundCategory);
-      await reloadBudgetKeepingScroll();
+      await applyMutationKeepingScroll(refunded);
     } catch (err) {
       showToast(err.message || 'Could not mark this refund');
     } finally {
@@ -3088,8 +3179,7 @@
         month: state.month,
         finish_pending: true
       });
-      if (res && res.budget) applyBudgetData(res.budget);
-      else await loadBudget();
+      await applyMutationResult(res);
       showMonthView();
       showToast('Finished the unfinished move in ' + formatMonthLabel(state.month));
     } catch (err) {
@@ -3121,8 +3211,7 @@
         move_targets: state.moveTargets,
         request_id: state.moveRequestId
       });
-      if (res && res.budget) applyBudgetData(res.budget);
-      else await loadBudget();
+      await applyMutationResult(res);
       showMonthView();
       showToast('Moved ' + (res.moved_count || ids.length) + ' in ' + formatMonthLabel(state.month));
     } catch (err) {
@@ -3141,7 +3230,8 @@
       state.filterCategory = '';
       state.filterExcluded = false;
       state.filterNeedsReview = false;
-      loadBudget();
+      restoreCachedBudget(state.month);
+      loadBudget({ background: true });
     });
 
     $('btn-next-month').addEventListener('click', () => {
@@ -3149,7 +3239,8 @@
       state.filterCategory = '';
       state.filterExcluded = false;
       state.filterNeedsReview = false;
-      loadBudget();
+      restoreCachedBudget(state.month);
+      loadBudget({ background: true });
     });
 
     $('btn-refresh').addEventListener('click', loadBudget);
@@ -3236,7 +3327,8 @@
       if (state.month !== cur) {
         state.month = cur;
         state.filterCategory = '';
-        loadBudget();
+        restoreCachedBudget(state.month);
+        loadBudget({ background: true });
       }
     });
     $('btn-open-sweep').addEventListener('click', openSweepSheet);
@@ -3331,7 +3423,8 @@
         state.session = 'test-session';
       }
       showAppView();
-      loadBudget();
+      restoreCachedBudget(state.month);
+      loadBudget({ background: !!state.data });
     } else {
       showAuthView();
     }

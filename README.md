@@ -12,11 +12,11 @@ An ultra-simple iPhone-first Family Budget PWA backed by a private Google Sheet 
 
 Do not deploy from an agent PR. A human deployer should:
 
-1. In the existing Apps Script project, update `api.gs`, `budget.gs`, `csv.gs`, `income.gs`, and `appsscript.json` in place, and add `savings.gs` and `categories.gs` if they are not already there. Do not delete files. Do not leave two copies of the same file; Apps Script shares one global scope and duplicate function names will collide.
-2. Keep Script Properties unchanged. Confirm `MonthIncome` exists or will be created on first save. Do not change `Transactions` columns. Keep any daily-sync trigger writing `Transactions` and `SavingsBalances` as documented in `apps-script/README.md`.
+1. In the existing Apps Script project, update `api.gs`, `budget.gs`, `income.gs`, and `savings.gs` in place. Leave `csv.gs`, `categories.gs`, and `appsscript.json` unchanged. Do not delete files. Do not leave two copies of the same file; Apps Script shares one global scope and duplicate function names will collide.
+2. Keep Script Properties unchanged. `setup()` does not need to run. Confirm `MonthIncome` exists or will be created on first save. Do not change `Transactions` columns. Keep any daily-sync trigger writing `Transactions` and `SavingsBalances` as documented in `apps-script/README.md`.
 3. Create a new version of the existing web-app deployment so the `/exec` URL stays the same.
-4. Confirm GitHub Pages and service worker cache `family-budget-shell-v18`. This navigation change is frontend-only; Apps Script does not need a redeploy.
-5. Smoke-check on iPhone: sign in, switch months, confirm Available to spend rises after income is restored or imported, set a custom amount, balance the month, and open Savings accounts. Confirm a missing synced balance is shown as unavailable rather than $0.
+4. Confirm GitHub Pages and service worker cache `family-budget-shell-v20`.
+5. Smoke-check on iPhone: open the installed PWA and confirm the last month appears immediately, then refreshes. Sign in if needed, switch months, save a category target, log an expense, and confirm the Saved toast. Confirm Available to spend, Left to assign, and sinking-fund rules still match the previous math. Confirm a missing synced balance is shown as unavailable rather than $0.
 
 ## Features
 - Month picker with **Planned / Spent / Remaining** totals, a four-way toggle, and category progress colored by spent ÷ planned.

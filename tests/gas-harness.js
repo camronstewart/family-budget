@@ -37,6 +37,7 @@ function createSheet(name, rows) {
     data,
     formats,
     frozen: 0,
+    getName() { return name; },
     getLastRow() {
       for (let i = data.length - 1; i >= 0; i--) {
         if ((data[i] || []).some((c) => c !== '' && c !== null && c !== undefined)) return i + 1;
@@ -180,6 +181,16 @@ function loadBackend(options) {
     },
     SpreadsheetApp: {
       openById() { return ss; }
+    },
+    CacheService: {
+      getScriptCache() {
+        const store = ss.__cacheStore || (ss.__cacheStore = {});
+        return {
+          get(key) { return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null; },
+          put(key, value) { store[key] = String(value); },
+          remove(key) { delete store[key]; }
+        };
+      }
     },
     LockService: {
       getScriptLock() {

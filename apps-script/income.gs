@@ -181,31 +181,85 @@ function handleSavingsSave_(ss, req) {
   return handleBudgetGet_(ss, { month: month });
 }
 
+function writeMonthTargets_(ss, month, allocations) {
+  var sheet = getTab_(ss, 'Targets');
+  var table = readTable_(sheet);
+  var now = nowIso_();
+  for (var i = 0; i < allocations.length; i++) {
+    var item = allocations[i] || {};
+    var category = String(item.category || '').trim();
+    if (!category) throw makeError_('VALIDATION', 'Category is required');
+    var targetAmount = roundCents_(item.target_amount);
+    if (!isFinite(targetAmount) || targetAmount < 0) {
+      throw makeError_('VALIDATION', 'target_amount must be 0 or greater');
+    }
+    var existing = null;
+    var defaultMeta = null;
+    for (var r = 0; r < table.rows.length; r++) {
+      var row = table.rows[r];
+      if (String(row.category).trim() !== category) continue;
+      var rowMonth = formatSheetMonth_(row.month);
+      if (rowMonth === 'DEFAULT') defaultMeta = row;
+      if (rowMonth === month && (!existing || targetRowIsNewer_(row, existing))) existing = row;
+    }
+    var meta = spendingCategoryMeta_(category);
+    var sortOrder = meta ? meta.sort_order : (existing ? Number(existing.sort_order || 99) : (defaultMeta ? Number(defaultMeta.sort_order || 99) : table.rows.length + 1));
+    var color = existing ? String(existing.color || (meta && meta.color) || '#475569') : (defaultMeta ? String(defaultMeta.color || (meta && meta.color) || '#475569') : ((meta && meta.color) || '#475569'));
+    var icon = existing ? String(existing.icon || '') : (defaultMeta ? String(defaultMeta.icon || '') : '');
+    var values = [month, category, targetAmount, sortOrder, color, icon, now];
+    if (existing) {
+      writeTargetRow_(sheet, existing._row, values);
+      existing.month = month;
+      existing.category = category;
+      existing.target_amount = targetAmount;
+      existing.sort_order = sortOrder;
+      existing.color = color;
+      existing.icon = icon;
+      existing.updated_at = now;
+    } else {
+      var newRow = sheet.getLastRow() + 1;
+      writeTargetRow_(sheet, newRow, values);
+      table.rows.push({
+        _row: newRow,
+        month: month,
+        category: category,
+        target_amount: targetAmount,
+        sort_order: sortOrder,
+        color: color,
+        icon: icon,
+        updated_at: now
+      });
+    }
+  }
+}
+
 function handlePlanSave_(ss, req) {
   var month = normalizeMonth_(req.month);
   if (!month) throw makeError_('VALIDATION', 'month (YYYY-MM) is required');
   var allocations = req.allocations;
   if (!Array.isArray(allocations)) throw makeError_('VALIDATION', 'allocations must be a list');
 
-  for (var i = 0; i < allocations.length; i++) {
-    var item = allocations[i] || {};
-    handleTargetSave_(ss, {
-      category: item.category,
-      target_amount: item.target_amount,
-      scope: 'month',
-      month: month
-    });
-  }
+  writeMonthTargets_(ss, month, allocations);
 
   if (req.savings_amount !== undefined) {
-    handleSavingsSave_(ss, { month: month, savings_amount: req.savings_amount });
+    var amt = typeof req.savings_amount === 'number' ? req.savings_amount : parseAmount_(String(req.savings_amount === undefined || req.savings_amount === null ? '' : req.savings_amount));
+    if (!isFinite(amt) || amt < 0) throw makeError_('VALIDATION', 'savings_amount must be 0 or greater');
+    var plan = currentPlanOrDefault_(ss, month);
+    plan.savings_amount = roundCents_(amt);
+    plan.updated_at = nowIso_();
+    writeMonthPlan_(ss, plan);
   }
   if (req.income_mode !== undefined) {
-    handleIncomeSave_(ss, {
-      month: month,
-      income_mode: req.income_mode,
-      custom_amount: req.custom_amount
-    });
+    var mode = String(req.income_mode || 'actual').trim() === 'custom' ? 'custom' : 'actual';
+    var incomePlan = currentPlanOrDefault_(ss, month);
+    incomePlan.income_mode = mode;
+    if (mode === 'custom') {
+      var customAmt = typeof req.custom_amount === 'number' ? req.custom_amount : parseAmount_(String(req.custom_amount === undefined || req.custom_amount === null ? '' : req.custom_amount));
+      if (!isFinite(customAmt) || customAmt < 0) throw makeError_('VALIDATION', 'custom_amount must be 0 or greater');
+      incomePlan.custom_amount = roundCents_(customAmt);
+    }
+    incomePlan.updated_at = nowIso_();
+    writeMonthPlan_(ss, incomePlan);
   }
   return handleBudgetGet_(ss, { month: month });
 }

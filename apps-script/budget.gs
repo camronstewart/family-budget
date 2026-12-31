@@ -81,13 +81,12 @@ function handleBudgetGet_(ss, req) {
   mergeCanonicalBuckets_(bucketMap, bucketList, defaultsByCat, overridesByCat);
 
   // 2. Read Transactions for selected month + collect available months
-  var txTable = readTable_(getTab_(ss, 'Transactions'));
   var monthSet = {};
   monthSet[currentMonthMt_()] = true;
   monthSet[month] = true;
 
   overlayFundLinksOnTransactions_(ss);
-  txTable = readTable_(getTab_(ss, 'Transactions'));
+  var txTable = readTable_(getTab_(ss, 'Transactions'));
 
   var monthTxs = [];
   var excludedCount = 0;
@@ -548,12 +547,18 @@ function merchantPatternFromKeyword_(keyword) {
 }
 
 function readCategoryRulesRaw_(ss) {
+  if (REQUEST_CACHE_ && REQUEST_CACHE_.rules) return REQUEST_CACHE_.rules;
   var settings = readSettingsMap_(ss);
   var raw = settings.category_rules_json;
-  if (!raw) return [];
+  if (!raw) {
+    if (REQUEST_CACHE_) REQUEST_CACHE_.rules = [];
+    return [];
+  }
   try {
     var parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    var rules = Array.isArray(parsed) ? parsed : [];
+    if (REQUEST_CACHE_) REQUEST_CACHE_.rules = rules;
+    return rules;
   } catch (e) {
     throw makeError_('CONFIG', 'Settings category_rules_json is not valid JSON; fix it in the Sheet before saving rules');
   }
