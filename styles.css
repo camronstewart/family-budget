@@ -134,6 +134,7 @@ button { user-select: none; cursor: pointer; }
 
 .content { padding: 16px 16px 24px; display: flex; flex-direction: column; gap: 16px; }
 .app-panel { display: flex; flex-direction: column; gap: 16px; }
+.fund-item, .tx-row, .bucket-row, .cat-row { scroll-margin-bottom: 168px; scroll-margin-top: 72px; }
 .available-compact {
   display: flex;
   align-items: baseline;

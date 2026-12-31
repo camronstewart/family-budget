@@ -722,14 +722,21 @@ test('adding, editing, and deleting a sinking fund updates the planned total', a
   await expect(page.locator('#funds-planned-amount')).toHaveText('$144.72/mo');
 
   await openTab(page, 'funds');
-  await page.getByRole('button', { name: 'Edit Sample holiday sinking fund' }).click();
+  await expect(page.locator('#funds-list')).toContainText('Sample holiday');
+  const editHoliday = page.getByRole('button', { name: 'Edit Sample holiday sinking fund' });
+  await expect(editHoliday).toBeVisible();
+  await editHoliday.scrollIntoViewIfNeeded();
+  await editHoliday.click();
   await page.fill('#fund-monthly', '50');
   await page.click('#btn-save-fund');
   await expect(page.locator('#sheet-fund')).toBeHidden();
   await expect(page.locator('#funds-planned-amount')).toHaveText('$150/mo');
 
   await openTab(page, 'funds');
-  await page.getByRole('button', { name: 'Edit Sample holiday sinking fund' }).click();
+  const deleteHoliday = page.getByRole('button', { name: 'Edit Sample holiday sinking fund' });
+  await expect(deleteHoliday).toBeVisible();
+  await deleteHoliday.scrollIntoViewIfNeeded();
+  await deleteHoliday.click();
   await page.click('#btn-delete-fund');
   await page.click('#btn-delete-fund');
   await expect(page.locator('#sheet-fund')).toBeHidden();
