@@ -61,11 +61,16 @@ function normalizeAccountId_(val) {
 }
 
 function ensureSheetWithHeaders_(ss, name, headers) {
+  if (REQUEST_CACHE_ && REQUEST_CACHE_.ensured[name]) {
+    var cachedSheet = ss.getSheetByName(name);
+    if (cachedSheet) return cachedSheet;
+  }
   var sheet = ss.getSheetByName(name);
   if (!sheet) {
     sheet = ss.insertSheet(name);
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.setFrozenRows(1);
+    if (REQUEST_CACHE_) REQUEST_CACHE_.ensured[name] = true;
     return sheet;
   }
   var lastCol = Math.max(sheet.getLastColumn(), 1);
@@ -84,6 +89,7 @@ function ensureSheetWithHeaders_(ss, name, headers) {
     if (sheet.getLastRow() === 0) start = 1;
     sheet.getRange(1, start, 1, missing.length).setValues([missing]);
   }
+  if (REQUEST_CACHE_) REQUEST_CACHE_.ensured[name] = true;
   return sheet;
 }
 
@@ -790,6 +796,13 @@ function buildSavingsPayload_(ss) {
 
 function attachSavingsToBudget_(ss, payload) {
   overlayFundLinksOnTransactions_(ss);
+  var pendingByFund = {};
+  var pendingMoves = readFundMovesV2_(ss);
+  for (var pm = 0; pm < pendingMoves.length; pm++) {
+    var pendingMove = pendingMoves[pm];
+    if (pendingMove.status !== 'pending' || !(pendingMove.amount > 0)) continue;
+    pendingByFund[pendingMove.fund_id] = roundCents_((pendingByFund[pendingMove.fund_id] || 0) + pendingMove.amount);
+  }
 
   var funds = readSinkingFunds_(ss).map(function(f) {
     var pub = publicFund_(f);
@@ -797,7 +810,7 @@ function attachSavingsToBudget_(ss, payload) {
     var acct = savingsAccountById_(f.account_id);
     pub.account_name = acct ? acct.name : '';
     pub.account_is_manual = !!(acct && acct.is_manual);
-    pub.pending_amount = pendingAmountForFund_(ss, f.id);
+    pub.pending_amount = pendingByFund[f.id] || 0;
     return pub;
   });
   payload.sinking_funds = funds;

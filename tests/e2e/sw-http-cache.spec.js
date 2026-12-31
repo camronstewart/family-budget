@@ -82,7 +82,7 @@ async function openSignedIn(page) {
 async function shellSnapshot(page) {
   return page.evaluate(async () => {
     const keys = await caches.keys();
-    const cache = keys.includes('family-budget-shell-v18') ? await caches.open('family-budget-shell-v18') : null;
+    const cache = keys.includes('family-budget-shell-v19') ? await caches.open('family-budget-shell-v19') : null;
     const html = cache ? await (await cache.match('./'))?.text() : '';
     const app = cache ? await (await cache.match('./app.js'))?.text() : '';
     return {
@@ -110,7 +110,7 @@ test('updating from a GitHub Pages HTTP cache loads matching HTML and app.js', a
     await page.reload();
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     return page.evaluate(() => caches.keys());
-  }, { timeout: 15000 }).toEqual(['family-budget-shell-v18']);
+  }, { timeout: 15000 }).toEqual(['family-budget-shell-v19']);
 
   await page.goto(BASE + '/');
   await expect(page.locator('#app-view')).toBeVisible();
@@ -122,7 +122,7 @@ test('updating from a GitHub Pages HTTP cache loads matching HTML and app.js', a
   await expect(page.locator('#fund-adjust-preview')).toContainText('After this deposit');
 
   const snap = await shellSnapshot(page);
-  expect(snap.keys).toEqual(['family-budget-shell-v18']);
+  expect(snap.keys).toEqual(['family-budget-shell-v19']);
   expect(snap.htmlHasDepositCopy).toBeTruthy();
   expect(snap.appFillsDepositCopy).toBeTruthy();
   expect(snap.session).toBe('test-session');
@@ -139,6 +139,6 @@ test('offline reload keeps the cached shell and session', async ({ page, request
   await expect(page.locator('#month-label')).toHaveText('Dec 2026');
   await expect(page.locator('#sheet-fund-adjust')).toHaveCount(1);
   expect(await page.evaluate(() => localStorage.getItem('fb_session_v1'))).toBe('test-session');
-  expect(await page.evaluate(() => caches.keys())).toEqual(['family-budget-shell-v18']);
+  expect(await page.evaluate(() => caches.keys())).toEqual(['family-budget-shell-v19']);
   await context.setOffline(false);
 });

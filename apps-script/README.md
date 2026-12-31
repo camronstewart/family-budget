@@ -17,9 +17,9 @@ Keep the existing values. Do not commit them.
 Apps Script shares one global scope. Duplicate copies of the same file will collide on names such as `doPost` and `handleBudgetGet_`.
 
 1. Open the existing Family Budget API project.
-2. Update the existing files in place: `api.gs`, `budget.gs`, `csv.gs`, `income.gs`, and `appsscript.json`.
+2. Update the existing files in place: `api.gs`, `budget.gs`, `income.gs`, and `savings.gs`. Leave `csv.gs`, `categories.gs`, and `appsscript.json` unchanged.
 3. Add `savings.gs` and `categories.gs` if those files are not already in the project. Do not delete files.
-4. Leave Script Properties unchanged.
+4. Leave Script Properties unchanged. `setup()` does not need to run.
 5. Keep any existing daily-sync trigger. It may write `Transactions` and `SavingsBalances`. Month values stay literal text such as `2026-12`. Existing date or serial month cells are read as the stored calendar day.
 6. Deploy a **new version of the existing web app** so the current `/exec` URL stays the same.
 

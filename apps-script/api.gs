@@ -46,16 +46,19 @@ function doPost(e) {
     }
   }
 
+  beginRequestCache_();
   try {
     var auth = authenticateRequest_(action, req);
     var ss = getBudgetSpreadsheet_();
     var data = dispatchAction_(ss, auth, action, req);
+    data = attachBudgetIfNeeded_(ss, action, req, data);
     return jsonOut_({ ok: true, data: data });
   } catch (err) {
     var code = (err && err.code) ? err.code : 'INTERNAL';
     var msg = (err && err.message) ? err.message : String(err);
     return jsonOut_({ ok: false, error: { code: code, message: msg } });
   } finally {
+    endRequestCache_();
     if (lock) lock.releaseLock();
   }
 }
@@ -125,9 +128,21 @@ function hashToken_(token) {
   return sha256Hex_(String(token) + getPepper_());
 }
 
+var SESSION_TOUCH_MS_ = 60 * 60 * 1000;
+var SESSION_CACHE_TTL_SEC_ = 300;
+
+function sessionCacheKey_(hash) {
+  return 'sess1_' + String(hash || '').slice(0, 80);
+}
+
 function verifySession_(token) {
   if (!token) return null;
   var hash = hashToken_(token);
+  var cached = cacheGetJson_(sessionCacheKey_(hash));
+  if (cached && cached.hash && constantTimeEq_(cached.hash, hash) && cached.expires_at && cached.expires_at >= Date.now()) {
+    return cached;
+  }
+
   var sessions = loadSessions_();
   var now = Date.now();
   var matched = null;
@@ -142,13 +157,17 @@ function verifySession_(token) {
     }
     if (!matched && constantTimeEq_(s.hash, hash)) {
       matched = s;
-      s.expires_at = now + SESSION_TTL_MS;
-      s.last_used_at = nowIso_();
-      changed = true;
+      var lastUsed = s.last_used_at ? Date.parse(s.last_used_at) : 0;
+      if (!lastUsed || (now - lastUsed) >= SESSION_TOUCH_MS_) {
+        s.expires_at = now + SESSION_TTL_MS;
+        s.last_used_at = nowIso_();
+        changed = true;
+      }
     }
     kept.push(s);
   }
   if (changed) saveSessions_(kept);
+  if (matched) cachePutJson_(sessionCacheKey_(hash), matched, SESSION_CACHE_TTL_SEC_);
   return matched;
 }
 
@@ -198,6 +217,7 @@ function handleAuthGoogle_(req) {
     expires_at: now + SESSION_TTL_MS
   });
   saveSessions_(sessions);
+  cacheRemove_(sessionCacheKey_(hashToken_(token)));
 
   return {
     session: token,
@@ -211,6 +231,7 @@ function handleAuthLogout_(req) {
   var sessions = loadSessions_();
   var kept = sessions.filter(function(s) { return !constantTimeEq_(s.hash, hash); });
   saveSessions_(kept);
+  cacheRemove_(sessionCacheKey_(hash));
   return { revoked: true };
 }
 
@@ -234,10 +255,150 @@ function getSetupStatus() {
 
 // ── Shared Sheet & Crypto Utilities ─────────────────────────────────────────
 
+var REQUEST_CACHE_ = null;
+var CACHE_MAX_CHARS_ = 90000;
+
+function beginRequestCache_() {
+  REQUEST_CACHE_ = { tables: {}, sheets: {}, settings: null, rules: null, ensured: {}, wrapped: null };
+}
+
+function endRequestCache_() {
+  REQUEST_CACHE_ = null;
+}
+
+function scriptCache_() {
+  try {
+    if (typeof CacheService === 'undefined' || !CacheService || !CacheService.getScriptCache) return null;
+    return CacheService.getScriptCache();
+  } catch (e) {
+    return null;
+  }
+}
+
+function cacheGetJson_(key) {
+  var cache = scriptCache_();
+  if (!cache || !key) return null;
+  try {
+    var raw = cache.get(key);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+}
+
+function cachePutJson_(key, value, ttlSec) {
+  var cache = scriptCache_();
+  if (!cache || !key) return;
+  try {
+    var raw = JSON.stringify(value);
+    if (raw.length > CACHE_MAX_CHARS_) return;
+    cache.put(key, raw, ttlSec || SESSION_CACHE_TTL_SEC_);
+  } catch (e) {}
+}
+
+function cacheRemove_(key) {
+  var cache = scriptCache_();
+  if (!cache || !key) return;
+  try { cache.remove(key); } catch (e) {}
+}
+
+function sheetName_(sheet) {
+  if (!sheet) return '';
+  if (sheet.getName) return String(sheet.getName() || '');
+  return String(sheet.name || '');
+}
+
+function invalidateSheetCache_(sheet) {
+  if (!REQUEST_CACHE_) return;
+  var name = sheetName_(sheet);
+  if (name) {
+    delete REQUEST_CACHE_.tables[name];
+    delete REQUEST_CACHE_.ensured[name];
+    if (name === 'Settings') {
+      REQUEST_CACHE_.settings = null;
+      REQUEST_CACHE_.rules = null;
+    }
+  } else {
+    REQUEST_CACHE_.tables = {};
+    REQUEST_CACHE_.settings = null;
+    REQUEST_CACHE_.rules = null;
+    REQUEST_CACHE_.ensured = {};
+  }
+}
+
+function wrapRange_(sheet, range) {
+  if (!range || range.__budgetWrapped) return range;
+  return {
+    __budgetWrapped: true,
+    getValues: function() { return range.getValues(); },
+    setValues: function(values) {
+      var result = range.setValues(values);
+      invalidateSheetCache_(sheet);
+      return result;
+    },
+    setNumberFormat: function(fmt) { return range.setNumberFormat(fmt); }
+  };
+}
+
+function wrapSheet_(sheet) {
+  if (!sheet) return sheet;
+  if (sheet.__budgetWrapped) return sheet;
+  var name = sheetName_(sheet);
+  if (REQUEST_CACHE_ && name && REQUEST_CACHE_.sheets[name]) return REQUEST_CACHE_.sheets[name];
+  var wrapped = {
+    __budgetWrapped: true,
+    name: name,
+    getName: function() { return sheet.getName ? sheet.getName() : name; },
+    getLastRow: function() { return sheet.getLastRow(); },
+    getLastColumn: function() { return sheet.getLastColumn(); },
+    setFrozenRows: function(n) { return sheet.setFrozenRows ? sheet.setFrozenRows(n) : null; },
+    appendRow: function(values) {
+      var result = sheet.appendRow(values);
+      invalidateSheetCache_(sheet);
+      return result;
+    },
+    deleteRow: function(rowIndex) {
+      var result = sheet.deleteRow(rowIndex);
+      invalidateSheetCache_(sheet);
+      return result;
+    },
+    getRange: function(row, col, numRows, numCols) {
+      var range;
+      if (numCols !== undefined) range = sheet.getRange(row, col, numRows, numCols);
+      else if (numRows !== undefined) range = sheet.getRange(row, col, numRows);
+      else range = sheet.getRange(row, col);
+      return wrapRange_(sheet, range);
+    }
+  };
+  if (REQUEST_CACHE_ && name) REQUEST_CACHE_.sheets[name] = wrapped;
+  return wrapped;
+}
+
+function wrapSpreadsheet_(ss) {
+  if (!ss) return ss;
+  if (ss.__budgetWrapped) return ss;
+  if (REQUEST_CACHE_ && REQUEST_CACHE_.wrapped) return REQUEST_CACHE_.wrapped;
+  var wrapped = {
+    __budgetWrapped: true,
+    getSheetByName: function(name) {
+      return wrapSheet_(ss.getSheetByName(name));
+    },
+    insertSheet: function(name) {
+      var sheet = ss.insertSheet(name);
+      invalidateSheetCache_(sheet);
+      if (REQUEST_CACHE_) delete REQUEST_CACHE_.sheets[name];
+      return wrapSheet_(sheet);
+    }
+  };
+  if (REQUEST_CACHE_) REQUEST_CACHE_.wrapped = wrapped;
+  return wrapped;
+}
+
 function getBudgetSpreadsheet_() {
   var id = getProp_('SPREADSHEET_ID');
   if (!id) throw makeError_('CONFIG', 'SPREADSHEET_ID is not set in Script Properties');
-  return SpreadsheetApp.openById(id);
+  return wrapSpreadsheet_(SpreadsheetApp.openById(id));
 }
 
 function getTab_(ss, name) {
@@ -247,9 +408,17 @@ function getTab_(ss, name) {
 }
 
 function readTable_(sheet) {
+  var name = sheetName_(sheet);
+  if (REQUEST_CACHE_ && name && REQUEST_CACHE_.tables[name]) {
+    return REQUEST_CACHE_.tables[name];
+  }
   var lastRow = sheet.getLastRow();
   var lastCol = sheet.getLastColumn();
-  if (lastRow < 2 || lastCol < 1) return { headers: [], rows: [] };
+  if (lastRow < 2 || lastCol < 1) {
+    var empty = { headers: [], rows: [] };
+    if (REQUEST_CACHE_ && name) REQUEST_CACHE_.tables[name] = empty;
+    return empty;
+  }
   var values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
   var headers = values[0].map(function(h) { return String(h).trim(); });
   var rows = [];
@@ -263,17 +432,47 @@ function readTable_(sheet) {
     }
     if (hasAny) rows.push(obj);
   }
-  return { headers: headers, rows: rows };
+  var table = { headers: headers, rows: rows };
+  if (REQUEST_CACHE_ && name) REQUEST_CACHE_.tables[name] = table;
+  return table;
 }
 
 function readSettingsMap_(ss) {
+  if (REQUEST_CACHE_ && REQUEST_CACHE_.settings) return REQUEST_CACHE_.settings;
   var table = readTable_(getTab_(ss, 'Settings'));
   var map = {};
   for (var i = 0; i < table.rows.length; i++) {
     var k = String(table.rows[i].key || '').trim();
     if (k) map[k] = String(table.rows[i].value || '');
   }
+  if (REQUEST_CACHE_) REQUEST_CACHE_.settings = map;
   return map;
+}
+
+function mutationMonth_(req, data) {
+  var month = normalizeMonth_(req && req.month);
+  if (month) return month;
+  if (data && data.month && normalizeMonth_(data.month)) return normalizeMonth_(data.month);
+  if (data && data.transaction && data.transaction.month) return normalizeMonth_(data.transaction.month) || String(data.transaction.date || '').slice(0, 7);
+  if (data && data.budget && data.budget.month) return normalizeMonth_(data.budget.month);
+  if (req && req.date) {
+    var d = normalizeDate_(req.date);
+    if (d) return d.slice(0, 7);
+  }
+  return currentMonthMt_();
+}
+
+function attachBudgetIfNeeded_(ss, action, req, data) {
+  if (!data || action === 'budget.get' || String(action || '').indexOf('auth.') === 0) return data;
+  if (data.needs_match_choice) return data;
+  if (data.summary && data.buckets && data.transactions) return data;
+  if (data.budget && data.budget.summary) return data;
+  var month = mutationMonth_(req, data);
+  if (action === 'csv.import' && data.months_affected && data.months_affected.length) {
+    month = data.months_affected[data.months_affected.length - 1] || month;
+  }
+  data.budget = handleBudgetGet_(ss, { month: month });
+  return data;
 }
 
 function jsonOut_(obj) {
